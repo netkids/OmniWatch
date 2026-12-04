@@ -49,6 +49,24 @@
 
 ---
 
+## 📦 一鍵編譯與製作 Windows 安裝程式（Setup.exe）
+
+專案內建完整自動化發佈與安裝精靈腳本（[`scripts/build-and-package.ps1`](./scripts/build-and-package.ps1) + [`installer/OmniWatch.iss`](./installer/OmniWatch.iss)），需安裝免費的 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`）：
+
+```powershell
+# 一鍵執行 Release 編譯 + 獨立發行 + 打包 FFmpeg LGPL / AI 模型 + 產出 Windows 安裝檔
+.\scripts\build-and-package.ps1 -Version 1.0.0
+
+# 如需同時產出免安裝可攜版 ZIP
+.\scripts\build-and-package.ps1 -Version 1.0.0 -CreatePortableZip
+```
+
+完成後於 `dist/` 目錄產出：
+- `dist/OmniWatch-Setup-1.0.0-win-x64.exe`：正式繁體中文／英文 Windows 64 位元安裝精靈（含專屬圖示、授權同意頁、桌面與開始功能表捷徑、完整解除安裝）
+- `dist/OmniWatch-win-x64/`：完整可執行獨立發佈目錄（若官方已於 `src/OmniWatch.Protocols/Native/win-x64/` 放入 TUTK DLL 與 `tutk.lic`，會自動一併封裝進安裝程式）
+
+---
+
 ## 官方 TUTK Kalay P2P SDK 整合與部署說明（交付官方用）
 
 **所有前置程式碼（C-ABI 動態載入器、多來源授權金鑰注入、Reference-Counted Tunnel 連線池、UI 協定選單、20 碼 UID 自動分流及資源釋放）皆已預先整合完成！**
