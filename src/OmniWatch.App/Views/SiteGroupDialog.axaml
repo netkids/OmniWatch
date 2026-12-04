@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OmniWatch.App.Views.SiteGroupDialog"
+        Title="多點整合站點設定"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="780"
+        Height="600"
+        MinWidth="680"
+        MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="18">
+    <!-- Header Settings -->
+    <StackPanel Grid.Row="0" Spacing="10" Margin="0,0,0,12">
+      <TextBlock Text="多點整合站點設定（可混搭多台 DVR 通道，最多 36 格）" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" />
+
+      <Grid ColumnDefinitions="Auto,10,*,16,Auto,10,210">
+        <TextBlock Grid.Column="0" Text="站點名稱" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
+        <TextBox Grid.Column="2" x:Name="NameBox" Watermark="例如：總部 + 廠區 36 格" />
+
+        <TextBlock Grid.Column="4" Text="切割畫面" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
+        <ComboBox Grid.Column="6" x:Name="GridModeBox" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="自動依通道數決定" Tag="Auto" />
+          <ComboBoxItem Content="4 格 (2×2)" Tag="Quad2x2" />
+          <ComboBoxItem Content="6 格 (1+5 主+子)" Tag="Six1Plus5" />
+          <ComboBoxItem Content="9 格 (3×3)" Tag="Nine3x3" />
+          <ComboBoxItem Content="16 格 (4×4)" Tag="Sixteen4x4" />
+          <ComboBoxItem Content="25 格 (5×5)" Tag="TwentyFive5x5" />
+          <ComboBoxItem Content="36 格 (6×6)" Tag="ThirtySix6x6" />
+        </ComboBox>
+      </Grid>
+
+      <Grid ColumnDefinitions="*,Auto">
+        <CheckBox Grid.Column="0" x:Name="AllowDragCheck" IsChecked="True"
+                  Content="允許在視訊牆上拖拉調整畫面順序（取消勾選則鎖定版面防誤觸）" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" />
+        <TextBlock Grid.Column="1" x:Name="RecommendLabel" FontSize="{DynamicResource FontSizeSm}" Foreground="#38BDF8" VerticalAlignment="Center" />
+      </Grid>
+    </StackPanel>
+
+    <!-- Dual Pane Selector: Left DVR Pool / Right Selected Ordered Channels -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,14,*">
+      <!-- Left: Available DVRs & Channels -->
+      <Border Grid.Column="0" Background="#141C2B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="10">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0" Text="來源 DVR 端點（點選加入通道）" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,8" />
+          <ScrollViewer Grid.Row="1">
+            <StackPanel x:Name="DvrSourcePanel" Spacing="8" />
+          </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <!-- Right: Assigned Ordered Channels -->
+      <Border Grid.Column="2" Background="#141C2B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="10">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+            <TextBlock Grid.Column="0" x:Name="SelectedCountHeader" Text="已整合通道順序 (0 / 36)" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="全部清空" Classes="tool" Padding="8,2" FontSize="{DynamicResource FontSizeSm}" Click="OnClearAllSelectedClick" />
+          </Grid>
+
+          <ListBox Grid.Row="1" x:Name="SelectedListBox" Background="#0B101A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" />
+
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+            <Button Content="▲ 上移" Classes="tool" FontSize="{DynamicResource FontSizeSm}" Click="OnMoveUpClick" />
+            <Button Content="▼ 下移" Classes="tool" FontSize="{DynamicResource FontSizeSm}" Click="OnMoveDownClick" />
+            <Button Content="移除選取" Classes="tool" FontSize="{DynamicResource FontSizeSm}" Click="OnRemoveSelectedClick" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Footer Buttons -->
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,14,0,0">
+      <Button Content="取消" Classes="tool" MinWidth="84" HorizontalContentAlignment="Center" Click="OnCancelClick" />
+      <Button Content="儲存站點" Classes="accent" MinWidth="104" HorizontalContentAlignment="Center" Click="OnSaveClick" />
+    </StackPanel>
+  </Grid>
+</Window>

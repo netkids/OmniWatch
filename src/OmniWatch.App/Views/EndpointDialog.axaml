@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OmniWatch.App.Views.EndpointDialog"
+        Title="DVR 端點設定"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="520"
+        MinWidth="460"
+        SizeToContent="Height"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+  <Grid RowDefinitions="*,Auto" Margin="20">
+    <StackPanel Spacing="10">
+      <TextBlock Text="DVR / NVR 連線端點" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" />
+
+      <Grid ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="名稱 / 別名" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <TextBox Grid.Row="0" Grid.Column="2" x:Name="NameBox" Watermark="例如：總公司 DVR 1" Margin="0,0,0,10" />
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="協定類型" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ProtocolBox" HorizontalAlignment="Stretch" SelectedIndex="0" Margin="0,0,0,10" SelectionChanged="OnProtocolSelectionChanged">
+          <ComboBoxItem Content="iCatch / iWatchDVR HTTP (net_video.cgi)" />
+          <ComboBoxItem Content="標準 RTSP (TCP)" />
+          <ComboBoxItem Content="TUTK Kalay P2P (20 碼裝置 UID)" />
+        </ComboBox>
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="主機 / IP" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="*,8,90" Margin="0,0,0,10">
+          <TextBox Grid.Column="0" x:Name="HostBox" Watermark="192.168.1.100 或 DDNS" />
+          <TextBox Grid.Column="2" x:Name="PortBox" Text="80" Watermark="Port" />
+        </Grid>
+
+        <TextBlock Grid.Row="3" Grid.Column="0" Text="帳號" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <TextBox Grid.Row="3" Grid.Column="2" x:Name="UserBox" Text="admin" Margin="0,0,0,10" />
+
+        <TextBlock Grid.Row="4" Grid.Column="0" Text="密碼" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <TextBox Grid.Row="4" Grid.Column="2" x:Name="PassBox" PasswordChar="●" Margin="0,0,0,10" />
+
+        <TextBlock Grid.Row="5" Grid.Column="0" Text="通道數" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <Grid Grid.Row="5" Grid.Column="2" ColumnDefinitions="115,16,*" Margin="0,0,0,10">
+          <NumericUpDown Grid.Column="0" x:Name="ChannelCountBox" Minimum="1" Maximum="36" Value="16" FormatString="0" />
+          <CheckBox Grid.Column="2" x:Name="UseTlsCheck" Content="使用 HTTPS / TLS" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+        </Grid>
+
+        <TextBlock Grid.Row="6" Grid.Column="0" Text="RTSP 模板" VerticalAlignment="Top" Margin="0,6,0,0" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
+        <StackPanel Grid.Row="6" Grid.Column="2" Spacing="6">
+          <TextBox x:Name="RtspMainBox" Watermark="主碼流 (選填): rtsp://{user}:{pass}@{host}:{port}/ch{ch}/main" FontSize="{DynamicResource FontSizeSm}" />
+          <TextBox x:Name="RtspSubBox" Watermark="子碼流 (選填): rtsp://{user}:{pass}@{host}:{port}/ch{ch}/sub" FontSize="{DynamicResource FontSizeSm}" />
+        </StackPanel>
+      </Grid>
+
+      <CheckBox x:Name="AllowDragCheck" IsChecked="True" Content="此站點快速開啟時允許拖拉調整畫面順序" FontSize="{DynamicResource FontSizeMd}" Foreground="#CBD5E1" Margin="0,4,0,0" />
+
+      <TextBlock x:Name="ErrorText" Foreground="#F87171" FontSize="{DynamicResource FontSizeSm}" IsVisible="False" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,16,0,0">
+      <Button Content="取消" Classes="tool" MinWidth="84" HorizontalContentAlignment="Center" Click="OnCancelClick" />
+      <Button Content="儲存" Classes="accent" MinWidth="96" HorizontalContentAlignment="Center" Click="OnSaveClick" />
+    </StackPanel>
+  </Grid>
+</Window>

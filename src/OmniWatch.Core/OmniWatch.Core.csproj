@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>OmniWatch.Core</AssemblyName>
+    <RootNamespace>OmniWatch.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>OmniWatch.AI</AssemblyName>
+    <RootNamespace>OmniWatch.AI</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OmniWatch.Core\OmniWatch.Core.csproj" />
+    <ProjectReference Include="..\OmniWatch.Media\OmniWatch.Media.csproj" />
+  </ItemGroup>
+</Project>

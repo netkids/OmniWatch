@@ -1,0 +1,1647 @@
+using System.Collections.ObjectModel;
+using Avalonia.Media;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using OmniWatch.AI.Models;
+using OmniWatch.AI.Services;
+using OmniWatch.AI.Storage;
+using OmniWatch.Core.Abstractions;
+using OmniWatch.Core.Models;
+using OmniWatch.Core.Services;
+using OmniWatch.Media;
+using OmniWatch.Protocols.ICatch;
+using OmniWatch.Protocols.Tutk;
+
+namespace OmniWatch.App.ViewModels;
+
+public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
+{
+    private const int MaxSlots = 36;
+
+    private readonly AppConfigStore _configStore;
+    private readonly OmniWatchConfig _config;
+    private readonly MultiDvrStreamCoordinator _coordinator;
+    private readonly LiveAudioPlaybackEngine _audioEngine = new();
+    private readonly EventDatabase _eventDb = new();
+    private readonly AiAnalyticsEngine _aiEngine;
+
+    public EventDatabase EventDatabase => _eventDb;
+    public AiAnalyticsEngine AiEngine => _aiEngine;
+    public bool PreferHardwareDecode => _config.PreferHardwareDecode;
+    public string? ConfiguredAiModelsDirectory => _config.AiModelsDirectory;
+    public bool WasFullScreenOnLastClose => _config.WasFullScreenOnLastClose;
+    public bool WasMaximizedOnLastClose => _config.WasMaximizedOnLastClose;
+
+    public void SetLastMaximizedState(bool isMaximized)
+    {
+        if (_config.WasMaximizedOnLastClose == isMaximized)
+            return;
+        _config.WasMaximizedOnLastClose = isMaximized;
+        SaveConfigSafe();
+    }
+
+    public RemotePlaybackAiScanner CreateRemoteAiScanner() =>
+        new(_aiEngine, CreateProtocolClient);
+
+    private GridLayoutMode _layoutBeforeZoom = GridLayoutMode.Quad2x2;
+    private int _zoomedSlotIndex = -1;
+    private int _audioSlotIndex = -1;
+
+    private string? _activeSourceEndpointId;
+    private string? _activeSourcePresetId;
+    private long _playbackRequestUnix = -1;
+    private long _lastObservedPlaybackUnix = -1;
+    private bool _isSyncingPlaybackTime;
+    private CancellationTokenSource? _playbackTransportCts;
+
+    public IReadOnlyList<string> HourOptions { get; } = Enumerable.Range(0, 24).Select(i => i.ToString("D2")).ToArray();
+    public IReadOnlyList<string> MinuteSecondOptions { get; } = Enumerable.Range(0, 60).Select(i => i.ToString("D2")).ToArray();
+
+    public ObservableCollection<DvrEndpointItemViewModel> Endpoints { get; } = [];
+    public ObservableCollection<LayoutPreset> Presets { get; } = [];
+    public ObservableCollection<VideoSlotViewModel> AllSlots { get; } = [];
+
+    [ObservableProperty] private GridLayoutMode _currentLayout = GridLayoutMode.Quad2x2;
+    [ObservableProperty] private LayoutPreset? _selectedPreset;
+    [ObservableProperty] private int _selectedSlotIndex;
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private bool _isZoomedSingleView;
+    [ObservableProperty] private bool _isFullScreen;
+    [ObservableProperty] private bool _isFullScreenSidebarVisible;
+    [ObservableProperty] private bool _isFullScreenTopBarVisible;
+    [ObservableProperty] private bool _allowDragReorder = true;
+    [ObservableProperty] private bool _autoPlayOnStartup = true;
+    [ObservableProperty] private bool _showOverlayInfo = false;
+    [ObservableProperty] private bool _enableAudioNoiseReduction = true;
+    [ObservableProperty] private bool _enableAiDetection;
+    [ObservableProperty] private bool _enableAiAutoRecord;
+    [ObservableProperty] private string _aiStatusText = "AI：待命";
+    [ObservableProperty] private bool _isPlaybackMode;
+    [ObservableProperty] private bool _isPlaybackPaused;
+    [ObservableProperty] private int _playbackSpeedMultiplier = 1;
+    [ObservableProperty] private DateTime? _playbackDate = DateTime.Today;
+    [ObservableProperty] private string _playbackTimeText = DateTime.Now.AddMinutes(-10).ToString("HH:mm:ss");
+    [ObservableProperty] private int _playbackHour = DateTime.Now.AddMinutes(-10).Hour;
+    [ObservableProperty] private int _playbackMinute = DateTime.Now.AddMinutes(-10).Minute;
+    [ObservableProperty] private int _playbackSecond = DateTime.Now.AddMinutes(-10).Second;
+    [ObservableProperty] private string _currentPlaybackClockText = "--:--:--";
+    [ObservableProperty] private VideoStretchMode _stretchMode = VideoStretchMode.Fill;
+    [ObservableProperty] private UiFontScale _fontScale = UiFontScale.Medium;
+    [ObservableProperty] private SidebarDockPosition _sidebarPosition = SidebarDockPosition.Right;
+    [ObservableProperty] private string _activeSiteBanner = "未選擇站點";
+    [ObservableProperty] private string _engineStatusText = string.Empty;
+    [ObservableProperty] private string _activityStatusText = "就緒 — 雙擊左側站點快速開啟，或點選通道自由混排";
+    [ObservableProperty] private bool _isFfmpegReady;
+
+    public string StretchModeButtonText => StretchMode switch
+    {
+        VideoStretchMode.Fill => "畫面：填滿",
+        VideoStretchMode.Uniform => "畫面：等比例",
+        VideoStretchMode.UniformToFill => "畫面：滿版裁切",
+        _ => "畫面：填滿"
+    };
+
+    public string FontScaleButtonText => FontScale switch
+    {
+        UiFontScale.Small => "字體：小",
+        UiFontScale.Medium => "字體：中",
+        UiFontScale.Large => "字體：大",
+        _ => "字體：小"
+    };
+
+    public string SidebarPositionButtonText => SidebarPosition == SidebarDockPosition.Right
+        ? "清單：右"
+        : "清單：左";
+
+    public string DragLockStatusText => AllowDragReorder ? "🔓 可拖拉調順序" : "🔒 已鎖定順序";
+    public string PlaybackToggleButtonText => IsPlaybackMode ? "🔴 返回即時" : "⏪ 遠端回放";
+    public string PauseResumeButtonText => IsPlaybackPaused ? "▶ 繼續" : "⏸ 暫停";
+    public string RewindButtonText => PlaybackSpeedMultiplier < 0 ? $"⏪ 倒帶 {-PlaybackSpeedMultiplier}x" : "⏪ 倒帶";
+    public string FastForwardButtonText => PlaybackSpeedMultiplier > 1 ? $"⏩ 快進 {PlaybackSpeedMultiplier}x" : "⏩ 快進";
+    public bool ShowResetNormalSpeedButton => PlaybackSpeedMultiplier != 1;
+
+    public IBrush PauseButtonBackground => IsPlaybackPaused
+        ? new SolidColorBrush(Color.Parse("#D97706"))
+        : new SolidColorBrush(Color.Parse("#162032"));
+    public IBrush PauseButtonBorder => IsPlaybackPaused
+        ? new SolidColorBrush(Color.Parse("#FCD34D"))
+        : new SolidColorBrush(Color.Parse("#25344D"));
+
+    public IBrush RewindButtonBackground => PlaybackSpeedMultiplier < 0
+        ? new SolidColorBrush(Color.Parse("#C2410C"))
+        : new SolidColorBrush(Color.Parse("#162032"));
+    public IBrush RewindButtonBorder => PlaybackSpeedMultiplier < 0
+        ? new SolidColorBrush(Color.Parse("#FDBA74"))
+        : new SolidColorBrush(Color.Parse("#25344D"));
+
+    public IBrush FastForwardButtonBackground => PlaybackSpeedMultiplier > 1
+        ? new SolidColorBrush(Color.Parse("#0369A1"))
+        : new SolidColorBrush(Color.Parse("#162032"));
+    public IBrush FastForwardButtonBorder => PlaybackSpeedMultiplier > 1
+        ? new SolidColorBrush(Color.Parse("#38BDF8"))
+        : new SolidColorBrush(Color.Parse("#25344D"));
+
+    public string FullScreenButtonText => IsFullScreen ? "✕ 退出全螢幕" : "⛶ 全螢幕";
+    public bool ShowChrome => !IsFullScreen;
+    public bool ShowTopBar => !IsFullScreen || IsFullScreenTopBarVisible;
+    public bool ShowSidebar => !IsFullScreen || IsFullScreenSidebarVisible;
+    public bool ShowPlaybackBar => IsPlaybackMode && (!IsFullScreen || IsFullScreenTopBarVisible);
+
+    public string SnapshotDirectory => !string.IsNullOrWhiteSpace(_config.SnapshotDirectory)
+        ? _config.SnapshotDirectory
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OmniWatch", "Snapshots");
+
+    public string RecordDirectory => !string.IsNullOrWhiteSpace(_config.RecordDirectory)
+        ? _config.RecordDirectory
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OmniWatch", "Records");
+
+    public string AiRecordDirectory => Path.Combine(RecordDirectory, "AI_Events");
+
+    public event Action? LayoutVisualChanged;
+    public event Action<bool>? FullScreenChanged;
+    public event Action<SidebarDockPosition>? SidebarPositionChanged;
+
+    public MainWindowViewModel()
+    {
+        _configStore = new AppConfigStore();
+        _config = _configStore.Load();
+
+        StretchMode = _config.StretchMode;
+        AutoPlayOnStartup = _config.AutoPlayOnStartup;
+        ShowOverlayInfo = _config.ShowOverlayInfo;
+        EnableAudioNoiseReduction = _config.EnableAudioNoiseReduction;
+        _audioEngine.NoiseReductionEnabled = EnableAudioNoiseReduction;
+        FontScale = _config.FontScale;
+        SidebarPosition = _config.SidebarPosition;
+        App.ApplyFontScale(FontScale);
+
+        IsFfmpegReady = FFmpegBootstrap.TryInitialize(_config.FfmpegDirectory);
+        EngineStatusText = FFmpegBootstrap.StatusMessage;
+        TutkNativeLibrary.ConfigureLicenseKey(_config.TutkLicenseKey);
+
+        _coordinator = new MultiDvrStreamCoordinator(CreateProtocolClient);
+        _coordinator.VideoFrameReceived += OnVideoFrameReceived;
+        _coordinator.AudioFrameReceived += OnAudioFrameReceived;
+        _coordinator.StatusChanged += OnStreamStatusChanged;
+        _audioEngine.DiagnosticStatusChanged += msg =>
+            Dispatcher.UIThread.Post(() => ActivityStatusText = msg);
+
+        _aiEngine = new AiAnalyticsEngine(_eventDb)
+        {
+            ConfidenceThreshold = _config.AiConfidenceThreshold
+        };
+        _aiEngine.FrameAnalyzed += OnAiFrameAnalyzed;
+        _aiEngine.EventRecorded += OnAiEventRecorded;
+
+        var initialStretch = ToAvaloniaStretch(StretchMode);
+        for (var i = 0; i < MaxSlots; i++)
+        {
+            var slot = new VideoSlotViewModel(i, _config.PreferHardwareDecode, initialStretch, ShowOverlayInfo)
+            {
+                ShouldSampleForAi = (epId, ch) => _aiEngine.ShouldSampleChannel(epId, ch),
+                SubmitFrameForAi = (epId, epName, ch, bgra, w, h, ts) =>
+                    _aiEngine.EnqueueFrame(new FrameAnalysisRequest(epId, epName, ch, bgra, w, h, ts))
+            };
+            slot.PlaybackTimestampObserved += OnSlotPlaybackTimestampObserved;
+            slot.AutoRecordingCompleted += OnAutoRecordingCompleted;
+            if (i == 0) slot.IsSelected = true;
+            AllSlots.Add(slot);
+        }
+
+        ReloadFromConfig();
+
+        if (_config.EnableAiDetection)
+            EnableAiDetection = true;
+        if (_config.EnableAiAutoRecord)
+            EnableAiAutoRecord = true;
+    }
+
+    partial void OnStretchModeChanged(VideoStretchMode value)
+    {
+        var stretch = ToAvaloniaStretch(value);
+        foreach (var slot in AllSlots)
+            slot.ImageStretch = stretch;
+
+        _config.StretchMode = value;
+        SaveConfigSafe();
+        OnPropertyChanged(nameof(StretchModeButtonText));
+    }
+
+    partial void OnShowOverlayInfoChanged(bool value)
+    {
+        foreach (var slot in AllSlots)
+            slot.ShowOverlayInfo = value;
+
+        _config.ShowOverlayInfo = value;
+        SaveConfigSafe();
+    }
+
+    partial void OnEnableAudioNoiseReductionChanged(bool value)
+    {
+        _audioEngine.NoiseReductionEnabled = value;
+        foreach (var slot in AllSlots)
+            slot.UpdateRecorderNoiseReduction(value);
+
+        _config.EnableAudioNoiseReduction = value;
+        SaveConfigSafe();
+        ActivityStatusText = value
+            ? "已開啟語音降噪（過濾交流哼聲、高頻嘶嘶聲與背景底噪）"
+            : "已關閉語音降噪（輸出原始聲音）";
+    }
+
+    partial void OnEnableAiDetectionChanged(bool value)
+    {
+        _config.EnableAiDetection = value;
+        SaveConfigSafe();
+
+        if (value)
+        {
+            if (!_aiEngine.IsInitialized)
+            {
+                AiStatusText = "AI：模型載入中...";
+                ActivityStatusText = "正在初始化 AI 人/車/台灣車牌辨識引擎 (DirectML GPU)...";
+                _ = Task.Run(() =>
+                {
+                    var ok = _aiEngine.TryInitialize(_config.AiModelsDirectory);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (ok)
+                        {
+                            _aiEngine.IsEnabled = EnableAiDetection;
+                            AiStatusText = _aiEngine.StatusMessage;
+                            ActivityStatusText = $"已啟動 {_aiEngine.StatusMessage}";
+                        }
+                        else
+                        {
+                            AiStatusText = "AI：模型未安裝";
+                            ActivityStatusText = _aiEngine.StatusMessage;
+                            EnableAiDetection = false;
+                        }
+                    });
+                });
+            }
+            else
+            {
+                _aiEngine.IsEnabled = true;
+                AiStatusText = _aiEngine.StatusMessage;
+                ActivityStatusText = $"已開啟 {_aiEngine.StatusMessage}";
+            }
+        }
+        else
+        {
+            _aiEngine.IsEnabled = false;
+            AiStatusText = "AI：已關閉";
+            foreach (var slot in AllSlots)
+                slot.ClearAiDetections();
+
+            if (EnableAiAutoRecord)
+                EnableAiAutoRecord = false;
+        }
+    }
+
+    partial void OnEnableAiAutoRecordChanged(bool value)
+    {
+        _config.EnableAiAutoRecord = value;
+        SaveConfigSafe();
+
+        if (value && !EnableAiDetection)
+            EnableAiDetection = true;
+
+        foreach (var slot in AllSlots)
+        {
+            slot.KeepPreBuffer = value;
+            if (!value)
+                slot.StopAiAutoRecord();
+        }
+
+        ActivityStatusText = value
+            ? $"已開啟 AI 自動錄影（偵測人/車/車牌時自動預錄前 10 秒含聲 MP4 至 {AiRecordDirectory}）"
+            : "已關閉 AI 自動事件錄影";
+
+        if (IsPlaying)
+            _ = SyncStreamsAsync();
+    }
+
+    partial void OnAllowDragReorderChanged(bool value) => OnPropertyChanged(nameof(DragLockStatusText));
+
+    partial void OnFontScaleChanged(UiFontScale value)
+    {
+        App.ApplyFontScale(value);
+        _config.FontScale = value;
+        SaveConfigSafe();
+        OnPropertyChanged(nameof(FontScaleButtonText));
+    }
+
+    partial void OnSidebarPositionChanged(SidebarDockPosition value)
+    {
+        _config.SidebarPosition = value;
+        SaveConfigSafe();
+        OnPropertyChanged(nameof(SidebarPositionButtonText));
+        SidebarPositionChanged?.Invoke(value);
+    }
+
+    partial void OnIsFullScreenChanged(bool value)
+    {
+        if (!value)
+        {
+            IsFullScreenSidebarVisible = false;
+            IsFullScreenTopBarVisible = false;
+        }
+        _config.WasFullScreenOnLastClose = value;
+        SaveConfigSafe();
+        OnPropertyChanged(nameof(ShowChrome));
+        OnPropertyChanged(nameof(ShowTopBar));
+        OnPropertyChanged(nameof(ShowSidebar));
+        OnPropertyChanged(nameof(ShowPlaybackBar));
+        OnPropertyChanged(nameof(FullScreenButtonText));
+        FullScreenChanged?.Invoke(value);
+    }
+
+    partial void OnIsFullScreenSidebarVisibleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSidebar));
+    }
+
+    partial void OnIsFullScreenTopBarVisibleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowTopBar));
+        OnPropertyChanged(nameof(ShowPlaybackBar));
+    }
+
+    partial void OnIsPlaybackModeChanged(bool value)
+    {
+        if (!value)
+        {
+            StopPlaybackTransportLoop();
+            IsPlaybackPaused = false;
+            PlaybackSpeedMultiplier = 1;
+        }
+        OnPropertyChanged(nameof(PlaybackToggleButtonText));
+        OnPropertyChanged(nameof(ShowPlaybackBar));
+    }
+
+    partial void OnIsPlaybackPausedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PauseResumeButtonText));
+        OnPropertyChanged(nameof(PauseButtonBackground));
+        OnPropertyChanged(nameof(PauseButtonBorder));
+    }
+
+    partial void OnPlaybackSpeedMultiplierChanged(int value)
+    {
+        OnPropertyChanged(nameof(RewindButtonText));
+        OnPropertyChanged(nameof(RewindButtonBackground));
+        OnPropertyChanged(nameof(RewindButtonBorder));
+        OnPropertyChanged(nameof(FastForwardButtonText));
+        OnPropertyChanged(nameof(FastForwardButtonBackground));
+        OnPropertyChanged(nameof(FastForwardButtonBorder));
+        OnPropertyChanged(nameof(ShowResetNormalSpeedButton));
+    }
+
+    partial void OnPlaybackHourChanged(int value) => SyncTimeTextFromDropdowns();
+    partial void OnPlaybackMinuteChanged(int value) => SyncTimeTextFromDropdowns();
+    partial void OnPlaybackSecondChanged(int value) => SyncTimeTextFromDropdowns();
+
+    partial void OnPlaybackTimeTextChanged(string value)
+    {
+        if (_isSyncingPlaybackTime) return;
+        if (TimeSpan.TryParse(value?.Trim(), out var ts) && ts >= TimeSpan.Zero && ts < TimeSpan.FromDays(1))
+        {
+            _isSyncingPlaybackTime = true;
+            PlaybackHour = ts.Hours;
+            PlaybackMinute = ts.Minutes;
+            PlaybackSecond = ts.Seconds;
+            _isSyncingPlaybackTime = false;
+        }
+    }
+
+    private void SyncTimeTextFromDropdowns()
+    {
+        if (_isSyncingPlaybackTime) return;
+        _isSyncingPlaybackTime = true;
+        int h = Math.Clamp(PlaybackHour, 0, 23);
+        int m = Math.Clamp(PlaybackMinute, 0, 59);
+        int s = Math.Clamp(PlaybackSecond, 0, 59);
+        PlaybackTimeText = $"{h:D2}:{m:D2}:{s:D2}";
+        _isSyncingPlaybackTime = false;
+    }
+
+    partial void OnAutoPlayOnStartupChanged(bool value)
+    {
+        _config.AutoPlayOnStartup = value;
+        SaveConfigSafe();
+    }
+
+    private static Stretch ToAvaloniaStretch(VideoStretchMode mode) => mode switch
+    {
+        VideoStretchMode.Uniform => Stretch.Uniform,
+        VideoStretchMode.UniformToFill => Stretch.UniformToFill,
+        _ => Stretch.Fill
+    };
+
+    private static IDvrStreamClient CreateProtocolClient(DvrProtocolType protocol) => protocol switch
+    {
+        DvrProtocolType.Rtsp => new RtspFFmpegStreamClient(),
+        DvrProtocolType.TutkP2p => new TutkP2pTunnelStreamClient(),
+        _ => new ICatchHttpStreamClient()
+    };
+
+    public async Task InitializeStartupPlaybackAsync()
+    {
+        if (_config.WasFullScreenOnLastClose)
+        {
+            IsFullScreen = true;
+        }
+
+        if (!_config.AutoPlayOnStartup || !_config.WasPlayingOnLastClose)
+            return;
+
+        var hasAssigned = AllSlots.Take(VisibleSlotCount).Any(s => s.IsAssigned);
+        if (!hasAssigned)
+            return;
+
+        ActivityStatusText = $"自動還原上次站點：{ActiveSiteBanner}，開始播放...";
+        await StartAllAsync();
+    }
+
+    [RelayCommand]
+    public void OpenMediaFolder()
+    {
+        var baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OmniWatch");
+        Directory.CreateDirectory(SnapshotDirectory);
+        Directory.CreateDirectory(RecordDirectory);
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = baseDir,
+                UseShellExecute = true
+            });
+            ActivityStatusText = $"已開啟儲存資料夾：{baseDir}";
+        }
+        catch (Exception ex)
+        {
+            ActivityStatusText = $"無法開啟資料夾：{ex.Message}";
+        }
+    }
+
+    private void ReloadFromConfig()
+    {
+        Endpoints.Clear();
+        foreach (var ep in _config.Endpoints)
+            Endpoints.Add(new DvrEndpointItemViewModel(ep));
+
+        _coordinator.UpdateEndpoints(_config.Endpoints);
+
+        Presets.Clear();
+        foreach (var p in _config.Presets)
+            Presets.Add(p);
+
+        // Restore last active single DVR site if that was what the user last opened
+        if (!string.IsNullOrWhiteSpace(_config.ActiveEndpointId))
+        {
+            var lastEpVm = Endpoints.FirstOrDefault(e => e.Endpoint.Id == _config.ActiveEndpointId);
+            if (lastEpVm is not null)
+            {
+                ApplyEndpointSlotsWithoutStart(lastEpVm);
+                return;
+            }
+        }
+
+        var active = Presets.FirstOrDefault(p => p.Id == _config.ActivePresetId) ?? Presets.FirstOrDefault();
+        if (active is not null)
+        {
+            SelectedPreset = active;
+            ApplyPresetSlots(active);
+        }
+    }
+
+    public int VisibleSlotCount => IsZoomedSingleView ? 1 : (int)CurrentLayout;
+
+    public VideoSlotViewModel? ZoomedSlot =>
+        IsZoomedSingleView && _zoomedSlotIndex >= 0 && _zoomedSlotIndex < AllSlots.Count
+            ? AllSlots[_zoomedSlotIndex]
+            : null;
+
+    [RelayCommand]
+    public void ToggleStretchMode()
+    {
+        StretchMode = StretchMode switch
+        {
+            VideoStretchMode.Fill => VideoStretchMode.Uniform,
+            VideoStretchMode.Uniform => VideoStretchMode.UniformToFill,
+            _ => VideoStretchMode.Fill
+        };
+        ActivityStatusText = $"已切換顯示模式：{StretchModeButtonText}";
+    }
+
+    [RelayCommand]
+    public void CycleFontScale()
+    {
+        FontScale = FontScale switch
+        {
+            UiFontScale.Small => UiFontScale.Medium,
+            UiFontScale.Medium => UiFontScale.Large,
+            _ => UiFontScale.Small
+        };
+        ActivityStatusText = $"已切換文字大小：{FontScaleButtonText}";
+    }
+
+    [RelayCommand]
+    public void ToggleSidebarPosition()
+    {
+        SidebarPosition = SidebarPosition == SidebarDockPosition.Left
+            ? SidebarDockPosition.Right
+            : SidebarDockPosition.Left;
+        ActivityStatusText = $"站點清單已移至{(SidebarPosition == SidebarDockPosition.Right ? "右側" : "左側")}";
+    }
+
+    [RelayCommand]
+    public void ToggleFullScreen() => IsFullScreen = !IsFullScreen;
+
+    [RelayCommand]
+    public void ExitFullScreen()
+    {
+        if (IsFullScreen)
+            IsFullScreen = false;
+    }
+
+    [RelayCommand]
+    public async Task TogglePlaybackModeAsync()
+    {
+        if (IsPlaybackMode)
+        {
+            await SwitchToLiveModeAsync();
+        }
+        else
+        {
+            var defaultStart = DateTime.Now.AddMinutes(-10);
+            PlaybackDate = defaultStart.Date;
+            PlaybackTimeText = defaultStart.ToString("HH:mm:ss");
+            IsPlaybackMode = true;
+            CurrentPlaybackClockText = defaultStart.ToString("yyyy/MM/dd HH:mm:ss");
+            ActivityStatusText = "已進入遠端錄影回放模式 — 請確認日期與時間後點擊「開始回放」";
+            await StartPlaybackFromPickerAsync();
+        }
+    }
+
+    [RelayCommand]
+    public async Task SwitchToLiveModeAsync()
+    {
+        StopPlaybackTransportLoop();
+        IsPlaybackPaused = false;
+        PlaybackSpeedMultiplier = 1;
+        IsPlaybackMode = false;
+        _playbackRequestUnix = -1;
+        _lastObservedPlaybackUnix = -1;
+        CurrentPlaybackClockText = "--:--:--";
+        UpdateActiveSiteBanner();
+        ActivityStatusText = "已切回即時監控模式";
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    [RelayCommand]
+    public async Task TogglePlaybackPauseAsync()
+    {
+        if (!IsPlaybackMode) return;
+
+        if (IsPlaybackPaused)
+        {
+            IsPlaybackPaused = false;
+            PlaybackSpeedMultiplier = 1;
+            var resumeUnix = ResolveCurrentPlaybackUnix();
+            var resumeDt = DateTimeOffset.FromUnixTimeSeconds(resumeUnix).LocalDateTime;
+            PlaybackDate = resumeDt.Date;
+            PlaybackTimeText = resumeDt.ToString("HH:mm:ss");
+            await SeekPlaybackToAsync(resumeDt);
+        }
+        else
+        {
+            StopPlaybackTransportLoop();
+            PlaybackSpeedMultiplier = 1;
+            IsPlaybackPaused = true;
+            var pausedUnix = ResolveCurrentPlaybackUnix();
+            _playbackRequestUnix = pausedUnix;
+            _lastObservedPlaybackUnix = pausedUnix;
+            var pausedDt = DateTimeOffset.FromUnixTimeSeconds(pausedUnix).LocalDateTime;
+            CurrentPlaybackClockText = $"{pausedDt:yyyy/MM/dd HH:mm:ss} (暫停)";
+            StopActiveAudio();
+            // Stop pulling stream while keeping the last decoded frame frozen on screen (no black screen)
+            await _coordinator.StopAllAsync();
+            ActivityStatusText = $"⏸ 回放已暫停於 {pausedDt:yyyy/MM/dd HH:mm:ss}（按「▶ 繼續」或空白鍵恢復播放）";
+        }
+    }
+
+    [RelayCommand]
+    public async Task CyclePlaybackRewindAsync()
+    {
+        if (!IsPlaybackMode) return;
+        IsPlaybackPaused = false;
+
+        int nextSpeed = PlaybackSpeedMultiplier switch
+        {
+            -2 => -4,
+            -4 => -8,
+            -8 => 1,
+            _ => -2
+        };
+
+        if (nextSpeed == 1)
+        {
+            await ResetPlaybackNormalSpeedAsync();
+            return;
+        }
+
+        PlaybackSpeedMultiplier = nextSpeed;
+        StartPlaybackTransportLoop();
+    }
+
+    [RelayCommand]
+    public async Task CyclePlaybackFastForwardAsync()
+    {
+        if (!IsPlaybackMode) return;
+        IsPlaybackPaused = false;
+
+        int nextSpeed = PlaybackSpeedMultiplier switch
+        {
+            2 => 4,
+            4 => 8,
+            8 => 1,
+            _ => 2
+        };
+
+        if (nextSpeed == 1)
+        {
+            await ResetPlaybackNormalSpeedAsync();
+            return;
+        }
+
+        PlaybackSpeedMultiplier = nextSpeed;
+        StartPlaybackTransportLoop();
+    }
+
+    [RelayCommand]
+    public async Task ResetPlaybackNormalSpeedAsync()
+    {
+        if (!IsPlaybackMode) return;
+        StopPlaybackTransportLoop();
+        IsPlaybackPaused = false;
+        PlaybackSpeedMultiplier = 1;
+
+        var currentUnix = ResolveCurrentPlaybackUnix();
+        var dt = DateTimeOffset.FromUnixTimeSeconds(currentUnix).LocalDateTime;
+        PlaybackDate = dt.Date;
+        PlaybackTimeText = dt.ToString("HH:mm:ss");
+        await SeekPlaybackToAsync(dt);
+    }
+
+    private long ResolveCurrentPlaybackUnix()
+    {
+        if (_lastObservedPlaybackUnix > 1_000_000_000)
+            return _lastObservedPlaybackUnix;
+        if (_playbackRequestUnix > 1_000_000_000)
+            return _playbackRequestUnix;
+        if (TryParsePickerDateTime(out var parsed))
+            return new DateTimeOffset(parsed).ToUnixTimeSeconds();
+        return DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds();
+    }
+
+    private void StartPlaybackTransportLoop()
+    {
+        StopPlaybackTransportLoop();
+        StopActiveAudio();
+
+        var cts = new CancellationTokenSource();
+        _playbackTransportCts = cts;
+        var ct = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            long cursorUnix = ResolveCurrentPlaybackUnix();
+
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    int speed = PlaybackSpeedMultiplier;
+                    if (speed == 1 || !IsPlaybackMode || IsPlaybackPaused)
+                        break;
+
+                    // Advance or rewind by (speed * 2) seconds every 850ms so each keyframe renders crisply
+                    long stepSec = speed * 2L;
+                    long maxUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 5;
+                    cursorUnix += stepSec;
+
+                    if (stepSec > 0 && cursorUnix >= maxUnix)
+                    {
+                        cursorUnix = maxUnix;
+                        await Dispatcher.UIThread.InvokeAsync(async () =>
+                        {
+                            ActivityStatusText = "已快進至最新錄影位置，自動恢復 1x 正常播放";
+                            await ResetPlaybackNormalSpeedAsync();
+                        });
+                        break;
+                    }
+
+                    if (cursorUnix < 1_000_000_000)
+                        cursorUnix = 1_000_000_000;
+
+                    var targetDt = DateTimeOffset.FromUnixTimeSeconds(cursorUnix).LocalDateTime;
+                    var speedTag = speed < 0 ? $"⏪ 倒帶 {-speed}x" : $"⏩ 快進 {speed}x";
+
+                    await Dispatcher.UIThread.InvokeAsync(async () =>
+                    {
+                        if (ct.IsCancellationRequested) return;
+                        _playbackRequestUnix = cursorUnix;
+                        _lastObservedPlaybackUnix = cursorUnix;
+                        PlaybackDate = targetDt.Date;
+                        PlaybackTimeText = targetDt.ToString("HH:mm:ss");
+                        CurrentPlaybackClockText = $"{targetDt:yyyy/MM/dd HH:mm:ss} ({speedTag})";
+                        ActivityStatusText = $"{speedTag}：{targetDt:yyyy/MM/dd HH:mm:ss}（按「▶ 1x」或「⏸ 暫停」鎖定畫面）";
+                        IsPlaying = true;
+                        await SyncStreamsAsync();
+                    });
+
+                    await Task.Delay(850, ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, ct);
+    }
+
+    private void StopPlaybackTransportLoop()
+    {
+        var cts = Interlocked.Exchange(ref _playbackTransportCts, null);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch { }
+            cts.Dispose();
+        }
+    }
+
+    [RelayCommand]
+    public async Task StartPlaybackFromPickerAsync()
+    {
+        if (!TryParsePickerDateTime(out var dt))
+        {
+            ActivityStatusText = "時間格式錯誤，請輸入 HH:mm:ss（例如 18:30:00）";
+            return;
+        }
+
+        StopPlaybackTransportLoop();
+        IsPlaybackPaused = false;
+        PlaybackSpeedMultiplier = 1;
+        await SeekPlaybackToAsync(dt);
+    }
+
+    [RelayCommand]
+    public async Task SeekPlaybackOffsetSecondsAsync(string secondsStr)
+    {
+        if (!int.TryParse(secondsStr, out var deltaSec))
+            return;
+
+        StopPlaybackTransportLoop();
+        IsPlaybackPaused = false;
+        PlaybackSpeedMultiplier = 1;
+
+        var baseDt = DateTimeOffset.FromUnixTimeSeconds(ResolveCurrentPlaybackUnix()).LocalDateTime;
+        var nextDt = baseDt.AddSeconds(deltaSec);
+        if (nextDt > DateTime.Now.AddSeconds(-5))
+            nextDt = DateTime.Now.AddSeconds(-5);
+
+        PlaybackDate = nextDt.Date;
+        PlaybackTimeText = nextDt.ToString("HH:mm:ss");
+        await SeekPlaybackToAsync(nextDt);
+    }
+
+    private async Task SeekPlaybackToAsync(DateTime localTargetTime)
+    {
+        var unix = new DateTimeOffset(localTargetTime).ToUnixTimeSeconds();
+        IsPlaybackMode = true;
+        _playbackRequestUnix = unix;
+        _lastObservedPlaybackUnix = unix;
+        CurrentPlaybackClockText = localTargetTime.ToString("yyyy/MM/dd HH:mm:ss");
+        UpdateActiveSiteBanner();
+
+        foreach (var slot in AllSlots.Where(s => s.IsAssigned))
+            slot.UpdateConnectionState($"載入回放 {localTargetTime:HH:mm:ss}...");
+
+        ActivityStatusText = $"開始遠端回放：{localTargetTime:yyyy/MM/dd HH:mm:ss}（多畫面子碼流 / 單畫面主碼流）";
+        IsPlaying = true;
+        await SyncStreamsAsync();
+    }
+
+    private bool TryParsePickerDateTime(out DateTime localDateTime)
+    {
+        var date = (PlaybackDate ?? DateTime.Today).Date;
+        var text = PlaybackTimeText?.Trim() ?? string.Empty;
+
+        if (TimeSpan.TryParse(text, out var ts) && ts >= TimeSpan.Zero && ts < TimeSpan.FromDays(1))
+        {
+            localDateTime = date.Add(ts);
+            return true;
+        }
+
+        localDateTime = default;
+        return false;
+    }
+
+    [RelayCommand]
+    public async Task SetLayoutAsync(string modeName)
+    {
+        if (!Enum.TryParse<GridLayoutMode>(modeName, out var mode))
+            return;
+
+        IsZoomedSingleView = false;
+        _zoomedSlotIndex = -1;
+        CurrentLayout = mode;
+
+        // Persist per-site remembered grid split mode!
+        RememberGridModeForActiveSite(mode);
+        UpdateActiveSiteBanner();
+
+        RecalculateSlotQualities();
+        LayoutVisualChanged?.Invoke();
+
+        // When changing split during playback, continue from latest observed playback second
+        if (IsPlaybackMode && _lastObservedPlaybackUnix > 1_000_000_000)
+            _playbackRequestUnix = _lastObservedPlaybackUnix;
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    private void RememberGridModeForActiveSite(GridLayoutMode mode)
+    {
+        if (!string.IsNullOrWhiteSpace(_activeSourceEndpointId))
+        {
+            var ep = _config.Endpoints.FirstOrDefault(e => e.Id == _activeSourceEndpointId);
+            if (ep is not null)
+                ep.LastSelectedGridMode = mode;
+        }
+        else if (!string.IsNullOrWhiteSpace(_activeSourcePresetId))
+        {
+            var preset = _config.Presets.FirstOrDefault(p => p.Id == _activeSourcePresetId);
+            if (preset is not null)
+                preset.LastSelectedGridMode = mode;
+        }
+
+        SaveConfigSafe();
+    }
+
+    public async Task QuickOpenPresetAsync(LayoutPreset preset)
+    {
+        SelectedPreset = preset;
+        _activeSourcePresetId = preset.Id;
+        _activeSourceEndpointId = null;
+        _config.ActivePresetId = preset.Id;
+        _config.ActiveEndpointId = null;
+
+        ApplyPresetSlots(preset);
+        SaveConfigSafe();
+
+        var modeTag = IsPlaybackMode ? "回放" : "即時";
+        ActivityStatusText = $"已開啟整合站點（{modeTag}）：{preset.Name} — {GridLayoutHelper.ToDisplayName(CurrentLayout)}";
+        if (IsFullScreen)
+            IsFullScreenSidebarVisible = false;
+        IsPlaying = true;
+        _config.WasPlayingOnLastClose = true;
+        SaveConfigSafe();
+
+        if (IsPlaybackMode && _playbackRequestUnix < 0 && TryParsePickerDateTime(out var dt))
+            _playbackRequestUnix = new DateTimeOffset(dt).ToUnixTimeSeconds();
+
+        await SyncStreamsAsync();
+    }
+
+    public async Task QuickOpenEndpointAsync(DvrEndpointItemViewModel epVm)
+    {
+        ApplyEndpointSlotsWithoutStart(epVm);
+
+        var modeTag = IsPlaybackMode ? "回放" : "即時";
+        ActivityStatusText = $"已開啟站點（{modeTag}）：{epVm.Title} — {GridLayoutHelper.ToDisplayName(CurrentLayout)}";
+        if (IsFullScreen)
+            IsFullScreenSidebarVisible = false;
+        IsPlaying = true;
+        _config.WasPlayingOnLastClose = true;
+        SaveConfigSafe();
+
+        if (IsPlaybackMode && _playbackRequestUnix < 0 && TryParsePickerDateTime(out var dt))
+            _playbackRequestUnix = new DateTimeOffset(dt).ToUnixTimeSeconds();
+
+        await SyncStreamsAsync();
+    }
+
+    private void ApplyEndpointSlotsWithoutStart(DvrEndpointItemViewModel epVm)
+    {
+        IsZoomedSingleView = false;
+        _zoomedSlotIndex = -1;
+        StopActiveAudio();
+
+        var ep = epVm.Endpoint;
+        _activeSourceEndpointId = ep.Id;
+        _activeSourcePresetId = null;
+        _config.ActiveEndpointId = ep.Id;
+
+        // Prioritize remembered grid split mode for this endpoint; otherwise recommend by ChannelCount
+        var targetGrid = ep.LastSelectedGridMode
+            ?? GridLayoutHelper.RecommendForChannelCount(Math.Clamp(ep.ChannelCount, 1, MaxSlots));
+
+        CurrentLayout = targetGrid;
+        AllowDragReorder = ep.AllowDragReorder;
+        UpdateActiveSiteBanner();
+
+        foreach (var slot in AllSlots)
+            _ = slot.ClearAsync();
+
+        // Populate all channels of this endpoint into AllSlots so expanding split (e.g. 9 -> 16) shows remaining channels immediately
+        var totalChannels = Math.Min(MaxSlots, epVm.Channels.Count);
+        for (var i = 0; i < totalChannels; i++)
+        {
+            AllSlots[i].Assign(ep, i, DetermineQualityForSlot(i));
+        }
+
+        LayoutVisualChanged?.Invoke();
+    }
+
+    public async Task ToggleSlotZoomAsync(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count)
+            return;
+
+        if (IsZoomedSingleView)
+        {
+            IsZoomedSingleView = false;
+            _zoomedSlotIndex = -1;
+            CurrentLayout = _layoutBeforeZoom;
+            ActivityStatusText = IsPlaybackMode
+                ? $"返回多畫面回放 ({GridLayoutHelper.ToDisplayName(CurrentLayout)})，切回全部子碼流"
+                : $"返回多畫面 ({GridLayoutHelper.ToDisplayName(CurrentLayout)})，自動切換子碼流";
+        }
+        else
+        {
+            if (!AllSlots[slotIndex].IsAssigned)
+                return;
+
+            _layoutBeforeZoom = CurrentLayout;
+            _zoomedSlotIndex = slotIndex;
+            IsZoomedSingleView = true;
+            SelectSlot(slotIndex);
+            ActivityStatusText = IsPlaybackMode
+                ? $"單畫面回放：{AllSlots[slotIndex].Title}，自動切換為主碼流 (HQ)"
+                : $"單畫面聚焦：{AllSlots[slotIndex].Title}，自動切換為主碼流 (HQ)";
+        }
+
+        // Preserve exact playback position when switching between SubStream multi-view and MainStream single-view!
+        if (IsPlaybackMode && _lastObservedPlaybackUnix > 1_000_000_000)
+            _playbackRequestUnix = _lastObservedPlaybackUnix;
+
+        RecalculateSlotQualities();
+        LayoutVisualChanged?.Invoke();
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    public void SelectSlot(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count)
+            return;
+
+        for (var i = 0; i < AllSlots.Count; i++)
+            AllSlots[i].IsSelected = i == slotIndex;
+
+        SelectedSlotIndex = slotIndex;
+    }
+
+    public async Task SwapSlotsAsync(int fromIndex, int toIndex)
+    {
+        if (!AllowDragReorder || fromIndex == toIndex ||
+            fromIndex < 0 || fromIndex >= MaxSlots ||
+            toIndex < 0 || toIndex >= MaxSlots)
+            return;
+
+        var src = AllSlots[fromIndex];
+        var dst = AllSlots[toIndex];
+
+        var srcEp = src.EndpointId is not null ? _config.Endpoints.FirstOrDefault(e => e.Id == src.EndpointId) : null;
+        var srcCh = src.ChannelIndex;
+        var srcAudio = src.IsAudioEnabled;
+
+        var dstEp = dst.EndpointId is not null ? _config.Endpoints.FirstOrDefault(e => e.Id == dst.EndpointId) : null;
+        var dstCh = dst.ChannelIndex;
+        var dstAudio = dst.IsAudioEnabled;
+
+        await src.ClearAsync();
+        await dst.ClearAsync();
+
+        if (dstEp is not null && dstCh >= 0)
+        {
+            src.Assign(dstEp, dstCh, DetermineQualityForSlot(fromIndex));
+            src.IsAudioEnabled = dstAudio;
+        }
+        if (srcEp is not null && srcCh >= 0)
+        {
+            dst.Assign(srcEp, srcCh, DetermineQualityForSlot(toIndex));
+            dst.IsAudioEnabled = srcAudio;
+        }
+
+        if (_audioSlotIndex == fromIndex) _audioSlotIndex = toIndex;
+        else if (_audioSlotIndex == toIndex) _audioSlotIndex = fromIndex;
+
+        SelectSlot(toIndex);
+        PersistCurrentSlotsIfPreset();
+        RecalculateSlotQualities();
+
+        ActivityStatusText = $"已交換視窗 #{fromIndex + 1} ↔ #{toIndex + 1}";
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    public async Task AssignChannelToSelectedSlotAsync(DvrChannelItemViewModel channel)
+    {
+        var targetIndex = IsZoomedSingleView && _zoomedSlotIndex >= 0
+            ? _zoomedSlotIndex
+            : Math.Clamp(SelectedSlotIndex, 0, Math.Max(0, VisibleSlotCount - 1));
+
+        var quality = DetermineQualityForSlot(targetIndex);
+        AllSlots[targetIndex].Assign(channel.Endpoint, channel.ChannelIndex, quality);
+        PersistCurrentSlotsIfPreset();
+
+        if (!IsZoomedSingleView && VisibleSlotCount > 1)
+            SelectSlot((targetIndex + 1) % VisibleSlotCount);
+
+        ActivityStatusText = $"已指派 {channel.FullLabel} 至視窗 #{targetIndex + 1}";
+        IsPlaying = true;
+        _config.WasPlayingOnLastClose = true;
+        SaveConfigSafe();
+        await SyncStreamsAsync();
+    }
+
+    public async Task ToggleSlotAudioAsync(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count || !AllSlots[slotIndex].IsAssigned)
+            return;
+
+        var slot = AllSlots[slotIndex];
+        if (slot.IsAudioEnabled)
+        {
+            StopActiveAudio();
+            ActivityStatusText = $"已關閉 {slot.Title} 聲音";
+        }
+        else
+        {
+            StopActiveAudio();
+            slot.IsAudioEnabled = true;
+            _audioSlotIndex = slotIndex;
+            _audioEngine.SetActiveChannel(slot.EndpointId, slot.ChannelIndex);
+            ActivityStatusText = $"已開啟聲音：{slot.Title}";
+        }
+
+        if (IsPlaybackMode && _lastObservedPlaybackUnix > 1_000_000_000)
+            _playbackRequestUnix = _lastObservedPlaybackUnix;
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    public void CaptureSlotSnapshot(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count)
+            return;
+
+        var path = AllSlots[slotIndex].CaptureSnapshot(SnapshotDirectory);
+        ActivityStatusText = path is not null
+            ? $"截圖已儲存：{path}"
+            : "尚未收到有效畫面，無法截圖";
+    }
+
+    public async Task ToggleSlotRecordAsync(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count || !AllSlots[slotIndex].IsAssigned)
+            return;
+
+        var (started, path) = AllSlots[slotIndex].ToggleRecording(RecordDirectory, EnableAudioNoiseReduction);
+        ActivityStatusText = started
+            ? $"開始 MP4 影音錄影（含聲音）：{path}"
+            : $"MP4 影音錄影已完成並存檔：{path}";
+
+        // Ensure audio stream is requested from DVR while recording even if speaker is muted
+        if (IsPlaybackMode && _lastObservedPlaybackUnix > 1_000_000_000)
+            _playbackRequestUnix = _lastObservedPlaybackUnix;
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    public async Task ToggleManualSlotQualityAsync(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count || !AllSlots[slotIndex].IsAssigned)
+            return;
+
+        var slot = AllSlots[slotIndex];
+        var next = slot.Quality == StreamQualityProfile.MainStream
+            ? StreamQualityProfile.SubStream
+            : StreamQualityProfile.MainStream;
+        slot.ManualQualityOverride = next;
+        slot.Quality = next;
+
+        if (IsPlaybackMode && _lastObservedPlaybackUnix > 1_000_000_000)
+            _playbackRequestUnix = _lastObservedPlaybackUnix;
+
+        ActivityStatusText = $"{slot.Title} 已手動切換為 {(next == StreamQualityProfile.MainStream ? "主碼流 (HQ)" : "子碼流 (SUB)")}";
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    public async Task ClearSlotAsync(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= AllSlots.Count)
+            return;
+
+        if (_audioSlotIndex == slotIndex)
+            StopActiveAudio();
+
+        await AllSlots[slotIndex].ClearAsync();
+        PersistCurrentSlotsIfPreset();
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+    }
+
+    [RelayCommand]
+    public async Task StartAllAsync()
+    {
+        IsFfmpegReady = FFmpegBootstrap.TryInitialize(_config.FfmpegDirectory);
+        EngineStatusText = FFmpegBootstrap.StatusMessage;
+        TutkNativeLibrary.ConfigureLicenseKey(_config.TutkLicenseKey);
+
+        if (IsPlaybackMode && _playbackRequestUnix < 0 && TryParsePickerDateTime(out var dt))
+            _playbackRequestUnix = new DateTimeOffset(dt).ToUnixTimeSeconds();
+
+        IsPlaying = true;
+        _config.WasPlayingOnLastClose = true;
+        SaveConfigSafe();
+        RecalculateSlotQualities();
+        await SyncStreamsAsync();
+    }
+
+    [RelayCommand]
+    public async Task StopAllAsync()
+    {
+        StopPlaybackTransportLoop();
+        IsPlaybackPaused = false;
+        PlaybackSpeedMultiplier = 1;
+        IsPlaying = false;
+        _config.WasPlayingOnLastClose = false;
+        SaveConfigSafe();
+        StopActiveAudio();
+        await _coordinator.StopAllAsync();
+        foreach (var slot in AllSlots)
+        {
+            slot.IsStreaming = false;
+            if (slot.IsAssigned)
+                slot.StatusText = "已停止";
+        }
+        ActivityStatusText = "已停止所有串流連線";
+    }
+
+    [RelayCommand]
+    public void ImportFromIWatchDvr()
+    {
+        var imported = AppConfigStore.ImportFromIWatchDvrXml();
+        if (imported.Count == 0)
+        {
+            ActivityStatusText = "找不到既有 iWatchDVR.xml 或檔案內無連線紀錄";
+            return;
+        }
+
+        var added = 0;
+        foreach (var ep in imported)
+        {
+            var exists = _config.Endpoints.Any(x =>
+                string.Equals(x.Host, ep.Host, StringComparison.OrdinalIgnoreCase) &&
+                x.Port == ep.Port &&
+                string.Equals(x.Username, ep.Username, StringComparison.OrdinalIgnoreCase));
+
+            if (!exists)
+            {
+                _config.Endpoints.Add(ep);
+                Endpoints.Add(new DvrEndpointItemViewModel(ep));
+                added++;
+            }
+        }
+
+        _coordinator.UpdateEndpoints(_config.Endpoints);
+        SaveConfigSafe();
+        ActivityStatusText = added > 0
+            ? $"已從 iWatchDVR.xml 匯入 {added} 台 DVR 端點（共偵測 {imported.Count} 筆）"
+            : $"iWatchDVR.xml 內 {imported.Count} 筆端點皆已存在清單中";
+    }
+
+    public void AddOrUpdateEndpoint(DvrEndpoint endpoint, bool isNew)
+    {
+        if (isNew)
+        {
+            _config.Endpoints.Add(endpoint);
+            Endpoints.Add(new DvrEndpointItemViewModel(endpoint));
+            ActivityStatusText = $"已新增 DVR 端點：{endpoint.DisplayLabel}";
+        }
+        else
+        {
+            var vm = Endpoints.FirstOrDefault(e => e.Endpoint.Id == endpoint.Id);
+            vm?.RebuildChannels();
+            if (_activeSourceEndpointId == endpoint.Id)
+                AllowDragReorder = endpoint.AllowDragReorder;
+            ActivityStatusText = $"已更新 DVR 端點：{endpoint.DisplayLabel}";
+        }
+
+        _coordinator.UpdateEndpoints(_config.Endpoints);
+        SaveConfigSafe();
+    }
+
+    public async Task DeleteEndpointAsync(DvrEndpointItemViewModel epVm)
+    {
+        foreach (var slot in AllSlots.Where(s => s.EndpointId == epVm.Endpoint.Id))
+            await slot.ClearAsync();
+
+        _config.Endpoints.Remove(epVm.Endpoint);
+        Endpoints.Remove(epVm);
+        if (_activeSourceEndpointId == epVm.Endpoint.Id)
+        {
+            _activeSourceEndpointId = null;
+            _config.ActiveEndpointId = null;
+        }
+        _coordinator.UpdateEndpoints(_config.Endpoints);
+        PersistCurrentSlotsIfPreset();
+
+        if (IsPlaying)
+            await SyncStreamsAsync();
+
+        ActivityStatusText = $"已刪除 DVR 端點：{epVm.Title}";
+    }
+
+    public async Task AddOrUpdatePresetAsync(LayoutPreset preset, bool isNew)
+    {
+        // Reset per-site remembered split when user explicitly saves edited preset layout
+        preset.LastSelectedGridMode = null;
+
+        if (isNew)
+        {
+            _config.Presets.Add(preset);
+            Presets.Add(preset);
+        }
+        else
+        {
+            var idx = Presets.IndexOf(preset);
+            if (idx >= 0)
+            {
+                Presets.RemoveAt(idx);
+                Presets.Insert(idx, preset);
+            }
+        }
+
+        SaveConfigSafe();
+        await QuickOpenPresetAsync(preset);
+    }
+
+    public void DeletePreset(LayoutPreset preset)
+    {
+        if (Presets.Count <= 1)
+        {
+            ActivityStatusText = "至少需保留一個視牆站點設定";
+            return;
+        }
+
+        _config.Presets.Remove(preset);
+        Presets.Remove(preset);
+        if (SelectedPreset == preset)
+        {
+            SelectedPreset = Presets.FirstOrDefault();
+            if (SelectedPreset is not null)
+                ApplyPresetSlots(SelectedPreset);
+        }
+        SaveConfigSafe();
+        ActivityStatusText = $"已刪除整合站點：{preset.Name}";
+    }
+
+    public IReadOnlyList<DvrEndpoint> GetAllEndpoints() => _config.Endpoints;
+
+    private void StopActiveAudio()
+    {
+        if (_audioSlotIndex >= 0 && _audioSlotIndex < AllSlots.Count)
+            AllSlots[_audioSlotIndex].IsAudioEnabled = false;
+        _audioSlotIndex = -1;
+        _audioEngine.SetActiveChannel(null, -1);
+    }
+
+    private StreamQualityProfile DetermineQualityForSlot(int slotIndex)
+    {
+        var manual = AllSlots[slotIndex].ManualQualityOverride;
+        if (manual.HasValue)
+            return manual.Value;
+
+        if (IsZoomedSingleView && slotIndex == _zoomedSlotIndex && _config.AutoMainStreamOnSingleView)
+            return StreamQualityProfile.MainStream;
+
+        if (CurrentLayout == GridLayoutMode.Single1x1 && slotIndex == 0 && _config.AutoMainStreamOnSingleView)
+            return StreamQualityProfile.MainStream;
+
+        if (CurrentLayout == GridLayoutMode.Six1Plus5 && slotIndex == 0 && _config.AutoMainStreamOnHeroSlot)
+            return StreamQualityProfile.MainStream;
+
+        return StreamQualityProfile.SubStream;
+    }
+
+    private void RecalculateSlotQualities()
+    {
+        for (var i = 0; i < AllSlots.Count; i++)
+        {
+            AllSlots[i].Quality = DetermineQualityForSlot(i);
+            bool isSingleFocused =
+                (IsZoomedSingleView && i == _zoomedSlotIndex) ||
+                (!IsZoomedSingleView && CurrentLayout == GridLayoutMode.Single1x1 && i == 0);
+            AllSlots[i].IsSingleViewFocused = isSingleFocused;
+        }
+    }
+
+    private async Task SyncStreamsAsync()
+    {
+        var beg = IsPlaybackMode ? _playbackRequestUnix : -1;
+        var requests = new List<ChannelStreamRequest>();
+
+        if (IsZoomedSingleView && _zoomedSlotIndex >= 0)
+        {
+            var slot = AllSlots[_zoomedSlotIndex];
+            if (slot.IsAssigned && !string.IsNullOrWhiteSpace(slot.EndpointId))
+            {
+                requests.Add(new ChannelStreamRequest(
+                    slot.EndpointId, slot.ChannelIndex, slot.Quality,
+                    slot.IsAudioEnabled || slot.IsRecording || (EnableAiAutoRecord && !IsPlaybackMode), beg, -1));
+            }
+        }
+        else
+        {
+            var visible = (int)CurrentLayout;
+            for (var i = 0; i < visible && i < AllSlots.Count; i++)
+            {
+                var slot = AllSlots[i];
+                if (slot.IsAssigned && !string.IsNullOrWhiteSpace(slot.EndpointId))
+                {
+                    requests.Add(new ChannelStreamRequest(
+                        slot.EndpointId, slot.ChannelIndex, slot.Quality,
+                        slot.IsAudioEnabled || slot.IsRecording || (EnableAiAutoRecord && !IsPlaybackMode), beg, -1));
+                }
+            }
+        }
+
+        await _coordinator.ApplyRequestsAsync(requests);
+    }
+
+    public async Task JumpToEventPlaybackAsync(AiDetectionEvent ev)
+    {
+        var epVm = Endpoints.FirstOrDefault(e => e.Endpoint.Id == ev.EndpointId);
+        if (epVm is null)
+        {
+            ActivityStatusText = $"找不到事件所屬站點：{ev.EndpointName}（可能已從清單移除）";
+            return;
+        }
+
+        StopPlaybackTransportLoop();
+        IsPlaybackPaused = false;
+        PlaybackSpeedMultiplier = 1;
+
+        // Start playback 5 seconds BEFORE the detected event so the full entry is visible
+        long targetUnix = Math.Max(1, ev.TimestampUnix - 5);
+        var localTime = DateTimeOffset.FromUnixTimeSeconds(targetUnix).LocalDateTime;
+
+        ApplyEndpointSlotsWithoutStart(epVm);
+        IsPlaybackMode = true;
+        PlaybackDate = localTime.Date;
+        PlaybackTimeText = localTime.ToString("HH:mm:ss");
+        _playbackRequestUnix = targetUnix;
+        _lastObservedPlaybackUnix = targetUnix;
+        CurrentPlaybackClockText = localTime.ToString("yyyy/MM/dd HH:mm:ss");
+
+        if (ev.ChannelIndex >= 0 && ev.ChannelIndex < MaxSlots && AllSlots[ev.ChannelIndex].IsAssigned)
+        {
+            _layoutBeforeZoom = CurrentLayout;
+            _zoomedSlotIndex = ev.ChannelIndex;
+            IsZoomedSingleView = true;
+            SelectSlot(ev.ChannelIndex);
+        }
+
+        UpdateActiveSiteBanner();
+        RecalculateSlotQualities();
+        LayoutVisualChanged?.Invoke();
+
+        IsPlaying = true;
+        ActivityStatusText = $"⏪ 智慧搜尋跳轉回放：{ev.EndpointName} {ev.ChannelLabel}（{ev.SummaryText}，從事件前 5 秒 {localTime:HH:mm:ss} 開始）";
+        await SyncStreamsAsync();
+    }
+
+    private void OnAiFrameAnalyzed(string endpointId, int channelIndex, IReadOnlyList<DetectedBox> boxes)
+    {
+        foreach (var slot in AllSlots)
+        {
+            if (slot.IsAssigned && slot.EndpointId == endpointId && slot.ChannelIndex == channelIndex)
+            {
+                slot.UpdateAiDetections(boxes);
+            }
+        }
+    }
+
+    private void OnAiEventRecorded(AiDetectionEvent ev)
+    {
+        // Trigger 10-second pre-buffer AI event MP4 recording on matching live slot(s)
+        if (EnableAiAutoRecord && !IsPlaybackMode)
+        {
+            foreach (var slot in AllSlots)
+            {
+                if (slot.IsAssigned && slot.EndpointId == ev.EndpointId && slot.ChannelIndex == ev.ChannelIndex)
+                {
+                    slot.TriggerAiAutoRecord(AiRecordDirectory, EnableAudioNoiseReduction);
+                }
+            }
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            var autoTag = EnableAiAutoRecord && !IsPlaybackMode ? " · 自動錄影中" : "";
+            ActivityStatusText = $"[AI] {ev.EndpointName} {ev.ChannelLabel} 偵測到 {ev.SummaryText}{autoTag}";
+        });
+    }
+
+    private void OnAutoRecordingCompleted(AutoRecordingCompletedEventArgs args)
+    {
+        _eventDb.AttachVideoPathToRecentEvents(args.EndpointId, args.ChannelIndex, args.StartUnix, args.EndUnix, args.OutputPath);
+        Dispatcher.UIThread.Post(() =>
+        {
+            ActivityStatusText = $"[AI 錄影完成] 已儲存含聲事件影片：{Path.GetFileName(args.OutputPath)}";
+        });
+    }
+
+    private void OnSlotPlaybackTimestampObserved(long unixSec)
+    {
+        if (!IsPlaybackMode || IsPlaybackPaused || PlaybackSpeedMultiplier != 1) return;
+        _lastObservedPlaybackUnix = unixSec;
+        var local = DateTimeOffset.FromUnixTimeSeconds(unixSec).LocalDateTime;
+        CurrentPlaybackClockText = local.ToString("yyyy/MM/dd HH:mm:ss");
+    }
+
+    private void OnVideoFrameReceived(EncodedVideoFrame frame)
+    {
+        if (IsZoomedSingleView && _zoomedSlotIndex >= 0)
+        {
+            AllSlots[_zoomedSlotIndex].EnqueueEncodedFrame(frame);
+            return;
+        }
+
+        var visible = (int)CurrentLayout;
+        for (var i = 0; i < visible && i < AllSlots.Count; i++)
+            AllSlots[i].EnqueueEncodedFrame(frame);
+    }
+
+    private void OnAudioFrameReceived(EncodedAudioFrame audioFrame)
+    {
+        _audioEngine.HandleAudioFrame(audioFrame);
+
+        if (IsZoomedSingleView && _zoomedSlotIndex >= 0)
+        {
+            AllSlots[_zoomedSlotIndex].EnqueueEncodedAudioFrame(audioFrame);
+            return;
+        }
+
+        var visible = (int)CurrentLayout;
+        for (var i = 0; i < visible && i < AllSlots.Count; i++)
+            AllSlots[i].EnqueueEncodedAudioFrame(audioFrame);
+    }
+
+    private void OnStreamStatusChanged(StreamStatusUpdate update)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            ActivityStatusText = update.Message;
+
+            var epVm = Endpoints.FirstOrDefault(e => e.Endpoint.Id == update.EndpointId);
+            if (epVm is not null)
+            {
+                epVm.StatusDotColor = update.State switch
+                {
+                    StreamConnectionState.Streaming => "#10B981",
+                    StreamConnectionState.Connecting or StreamConnectionState.Reconnecting => "#F59E0B",
+                    StreamConnectionState.Error => "#EF4444",
+                    _ => "#475569"
+                };
+            }
+
+            foreach (var slot in AllSlots)
+            {
+                if (slot.EndpointId == update.EndpointId && slot.Quality == update.Quality)
+                {
+                    slot.UpdateConnectionState(
+                        update.Message,
+                        update.State is StreamConnectionState.Error or StreamConnectionState.Reconnecting);
+                }
+            }
+        });
+    }
+
+    private void ApplyPresetSlots(LayoutPreset preset)
+    {
+        IsZoomedSingleView = false;
+        _zoomedSlotIndex = -1;
+        StopActiveAudio();
+
+        _activeSourcePresetId = preset.Id;
+        _activeSourceEndpointId = null;
+
+        // Prioritize remembered split mode for this preset!
+        CurrentLayout = preset.LastSelectedGridMode
+            ?? (preset.AutoFitGrid && preset.Slots.Count > 0
+                ? GridLayoutHelper.RecommendForChannelCount(preset.Slots.Count)
+                : preset.GridMode);
+        AllowDragReorder = preset.AllowDragReorder;
+        UpdateActiveSiteBanner();
+
+        foreach (var slot in AllSlots)
+            _ = slot.ClearAsync();
+
+        foreach (var assign in preset.Slots)
+        {
+            if (assign.SlotIndex is < 0 or >= MaxSlots) continue;
+            var ep = _config.Endpoints.FirstOrDefault(e => e.Id == assign.EndpointId);
+            if (ep is null) continue;
+            AllSlots[assign.SlotIndex].Assign(ep, assign.ChannelIndex, DetermineQualityForSlot(assign.SlotIndex));
+        }
+
+        LayoutVisualChanged?.Invoke();
+    }
+
+    private void UpdateActiveSiteBanner()
+    {
+        var siteName = "未選擇站點";
+        if (!string.IsNullOrWhiteSpace(_activeSourceEndpointId))
+        {
+            var ep = _config.Endpoints.FirstOrDefault(e => e.Id == _activeSourceEndpointId);
+            if (ep is not null) siteName = ep.DisplayLabel;
+        }
+        else if (!string.IsNullOrWhiteSpace(_activeSourcePresetId))
+        {
+            var preset = _config.Presets.FirstOrDefault(p => p.Id == _activeSourcePresetId);
+            if (preset is not null) siteName = preset.Name;
+        }
+
+        var modePrefix = IsPlaybackMode ? "[回放] " : "";
+        ActiveSiteBanner = $"{modePrefix}{siteName} · {GridLayoutHelper.ToDisplayName(CurrentLayout)}";
+    }
+
+    private void PersistCurrentSlotsIfPreset()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSourcePresetId) || SelectedPreset is null || SelectedPreset.Id != _activeSourcePresetId)
+            return;
+
+        SelectedPreset.AllowDragReorder = AllowDragReorder;
+        SelectedPreset.Slots.Clear();
+        for (var i = 0; i < AllSlots.Count; i++)
+        {
+            var s = AllSlots[i];
+            if (s.IsAssigned && !string.IsNullOrWhiteSpace(s.EndpointId))
+            {
+                SelectedPreset.Slots.Add(new LayoutSlotAssignment
+                {
+                    SlotIndex = i,
+                    EndpointId = s.EndpointId,
+                    ChannelIndex = s.ChannelIndex
+                });
+            }
+        }
+        SaveConfigSafe();
+    }
+
+    private void SaveConfigSafe()
+    {
+        try { _configStore.Save(_config); } catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        StopPlaybackTransportLoop();
+        _config.WasPlayingOnLastClose = IsPlaying;
+        _config.WasFullScreenOnLastClose = IsFullScreen;
+        SaveConfigSafe();
+        _aiEngine.Dispose();
+        _audioEngine.Dispose();
+        await _coordinator.DisposeAsync();
+        foreach (var slot in AllSlots)
+            await slot.DisposeAsync();
+        TutkTunnelSessionPool.ShutdownAll();
+        TutkNativeLibrary.Shutdown();
+    }
+}

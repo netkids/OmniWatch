@@ -1,0 +1,423 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:OmniWatch.App.Views"
+        x:Class="OmniWatch.App.Views.SmartSearchWindow"
+        Title="OmniWatch — AI 智慧事件與遠端錄影掃描中心"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="1180"
+        Height="760"
+        MinWidth="900"
+        MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="#0B0F17">
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <!-- Header Banner + Mode Switcher -->
+    <Border Grid.Row="0"
+            Background="#111827"
+            BorderBrush="#1E293B"
+            BorderThickness="0,0,0,1"
+            Padding="16,12">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="🔍 AI 智慧事件與遠端回放搜尋中心"
+                       FontSize="{DynamicResource FontSizeLg}"
+                       FontWeight="Bold"
+                       Foreground="#F8FAFC"
+                       VerticalAlignment="Center"
+                       Margin="0,2,12,2" />
+            <Button x:Name="TabLocalEventsBtn"
+                    Content="🗂 查詢已記錄事件"
+                    Classes="accent"
+                    Padding="10,4"
+                    Margin="0,2,8,2"
+                    FontSize="{DynamicResource FontSizeMd}"
+                    Click="OnSelectLocalTabClick" />
+            <Button x:Name="TabRemoteScanBtn"
+                    Content="📼 遠端錄影 AI 掃描"
+                    Classes="tool"
+                    Padding="10,4"
+                    Margin="0,2,0,2"
+                    FontSize="{DynamicResource FontSizeMd}"
+                    Click="OnSelectRemoteTabClick" />
+          </WrapPanel>
+          <TextBlock x:Name="SubtitleText"
+                     Text="支援查詢既有事件，或直接連線 DVR 歷史錄影執行跳躍式 AI 人／車／台灣車牌掃描，找到後一鍵跳轉回放"
+                     FontSize="{DynamicResource FontSizeSm}"
+                     Foreground="#94A3B8"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+          <CheckBox x:Name="DeduplicateCheck"
+                    IsChecked="True"
+                    Content="✨ 合併相似重複"
+                    Foreground="#34D399"
+                    FontWeight="SemiBold"
+                    VerticalAlignment="Center"
+                    Margin="0,0,6,0"
+                    ToolTip.Tip="自動合併同通道短時間內的相似車牌誤讀（如 BCZ-9006 / CZ-9006 / BZ-906）與重複人車事件，優先保留最完整高信心度結果"
+                    IsCheckedChanged="OnDeduplicateChanged" />
+          <Button Content="📊 匯出 CSV"
+                  Classes="tool"
+                  Padding="10,6"
+                  Click="OnExportCsvClick" />
+          <Button Content="🗑 清空紀錄"
+                  Classes="tool"
+                  Padding="10,6"
+                  Click="OnClearAllClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Mode 1: Local Indexed Event Filter Bar -->
+    <Border x:Name="LocalFilterPanel"
+            Grid.Row="1"
+            Background="#0F172A"
+            BorderBrush="#1E293B"
+            BorderThickness="0,0,0,1"
+            Padding="16,10">
+      <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+          <TextBlock Text="起始日" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+          <CalendarDatePicker x:Name="FromDatePicker" MinWidth="155" />
+          <TextBlock Text="至" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+          <CalendarDatePicker x:Name="ToDatePicker" MinWidth="155" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+          <TextBlock Text="站點" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+          <ComboBox x:Name="EndpointCombo" MinWidth="160" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+          <TextBlock Text="類型" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+          <ComboBox x:Name="CategoryCombo" MinWidth="135" SelectedIndex="0">
+            <ComboBoxItem Content="全部類型" />
+            <ComboBoxItem Content="👤 人員" />
+            <ComboBoxItem Content="🚗 車輛" />
+            <ComboBoxItem Content="🔢 車牌" />
+          </ComboBox>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,12,3" VerticalAlignment="Center">
+          <TextBlock Text="車牌" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+          <TextBox x:Name="PlateKeywordBox"
+                   MinWidth="150"
+                   Watermark="如 ABC 或 1234"
+                   KeyDown="OnPlateBoxKeyDown" />
+        </StackPanel>
+
+        <Button Content="🔍 搜尋"
+                Classes="accent"
+                Padding="14,6"
+                Margin="0,3,6,3"
+                Click="OnSearchClick" />
+        <Button Content="🔄 重新整理"
+                Classes="tool"
+                Padding="10,6"
+                Margin="0,3,0,3"
+                Click="OnSearchClick" />
+      </WrapPanel>
+    </Border>
+
+    <!-- Mode 2: Remote DVR Playback AI Jump-Scanner Panel -->
+    <Border x:Name="RemoteScanPanel"
+            Grid.Row="1"
+            Background="#0F1A2C"
+            BorderBrush="#0284C7"
+            BorderThickness="0,0,0,1.5"
+            Padding="16,10"
+            IsVisible="False">
+      <StackPanel Spacing="8">
+        <!-- Row 1: Endpoint, Channel, Step, Quality -->
+        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="站點" Foreground="#CBD5E1" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" />
+            <ComboBox x:Name="RemoteEndpointCombo" MinWidth="150" SelectionChanged="OnRemoteEndpointChanged" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="通道" Foreground="#CBD5E1" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" />
+            <ComboBox x:Name="RemoteChannelCombo" MinWidth="135" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="步進" Foreground="#CBD5E1" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+            <ComboBox x:Name="RemoteStepCombo" MinWidth="165" SelectedIndex="1">
+              <ComboBoxItem Content="每 5 秒（車牌）" />
+              <ComboBoxItem Content="每 10 秒（推薦）" />
+              <ComboBoxItem Content="每 30 秒（快速）" />
+              <ComboBoxItem Content="每 60 秒（極速）" />
+            </ComboBox>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="畫質" Foreground="#CBD5E1" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+            <ComboBox x:Name="RemoteQualityCombo" MinWidth="185" SelectedIndex="0">
+              <ComboBoxItem Content="主碼流 HQ（清晰）" />
+              <ComboBoxItem Content="子碼流 SUB（極速）" />
+            </ComboBox>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="目標" Foreground="#CBD5E1" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+            <ComboBox x:Name="RemoteCategoryCombo" MinWidth="130" SelectedIndex="0">
+              <ComboBoxItem Content="全部類型" />
+              <ComboBoxItem Content="👤 人員" />
+              <ComboBoxItem Content="🚗 車輛" />
+              <ComboBoxItem Content="🔢 車牌" />
+            </ComboBox>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,0,3" VerticalAlignment="Center">
+            <TextBlock Text="車牌" Foreground="#CBD5E1" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
+            <TextBox x:Name="RemotePlateBox" MinWidth="140" Watermark="選填 如 ABC" />
+          </StackPanel>
+        </WrapPanel>
+
+        <!-- Row 2: Start & End Date/Time with H/M/S scrollable dropdowns + Scan Action -->
+        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="起" Foreground="#38BDF8" FontWeight="Bold" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Margin="0,0,2,0" />
+            <CalendarDatePicker x:Name="RemoteStartDatePicker" MinWidth="155" CalendarClosed="OnRemoteTimePopupClosed" />
+            <ComboBox x:Name="RemoteStartHourCombo" Classes="time-picker" MinWidth="74" DropDownClosed="OnRemoteTimePopupClosed" PointerWheelChanged="OnTimeComboWheelChanged" />
+            <TextBlock Text=":" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" />
+            <ComboBox x:Name="RemoteStartMinCombo" Classes="time-picker" MinWidth="74" DropDownClosed="OnRemoteTimePopupClosed" PointerWheelChanged="OnTimeComboWheelChanged" />
+            <TextBlock Text=":" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" />
+            <ComboBox x:Name="RemoteStartSecCombo" Classes="time-picker" MinWidth="74" DropDownClosed="OnRemoteTimePopupClosed" PointerWheelChanged="OnTimeComboWheelChanged" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,3,14,3" VerticalAlignment="Center">
+            <TextBlock Text="迄" Foreground="#38BDF8" FontWeight="Bold" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Margin="0,0,2,0" />
+            <CalendarDatePicker x:Name="RemoteEndDatePicker" MinWidth="155" CalendarClosed="OnRemoteTimePopupClosed" />
+            <ComboBox x:Name="RemoteEndHourCombo" Classes="time-picker" MinWidth="74" DropDownClosed="OnRemoteTimePopupClosed" PointerWheelChanged="OnTimeComboWheelChanged" />
+            <TextBlock Text=":" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" />
+            <ComboBox x:Name="RemoteEndMinCombo" Classes="time-picker" MinWidth="74" DropDownClosed="OnRemoteTimePopupClosed" PointerWheelChanged="OnTimeComboWheelChanged" />
+            <TextBlock Text=":" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" />
+            <ComboBox x:Name="RemoteEndSecCombo" Classes="time-picker" MinWidth="74" DropDownClosed="OnRemoteTimePopupClosed" PointerWheelChanged="OnTimeComboWheelChanged" />
+          </StackPanel>
+
+          <Button x:Name="StartRemoteScanBtn"
+                  Content="▶ 開始掃描遠端錄影"
+                  Classes="accent"
+                  Padding="14,6"
+                  Margin="0,3,6,3"
+                  Click="OnStartRemoteScanClick" />
+          <Button x:Name="StopRemoteScanBtn"
+                  Content="⏹ 停止掃描"
+                  Background="#B91C1C"
+                  Foreground="#FFFFFF"
+                  BorderBrush="#F87171"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12,6"
+                  Margin="0,3,0,3"
+                  FontSize="{DynamicResource FontSizeMd}"
+                  IsVisible="False"
+                  Click="OnStopRemoteScanClick" />
+        </WrapPanel>
+
+        <!-- Row 3: Live Progress Bar -->
+        <Grid x:Name="RemoteProgressRow" ColumnDefinitions="*,Auto" IsVisible="False">
+          <ProgressBar x:Name="RemoteScanProgressBar"
+                       Minimum="0"
+                       Maximum="100"
+                       Height="10"
+                       Foreground="#38BDF8"
+                       Background="#1E293B"
+                       VerticalAlignment="Center" />
+          <TextBlock x:Name="RemoteProgressLabel"
+                     Grid.Column="1"
+                     Text="0%"
+                     FontSize="{DynamicResource FontSizeSm}"
+                     FontWeight="SemiBold"
+                     Foreground="#38BDF8"
+                     Margin="10,0,0,0"
+                     VerticalAlignment="Center" />
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- Results List -->
+    <Grid Grid.Row="2" Margin="12,10">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="ResultsList">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:SmartSearchResultItem">
+              <Border Background="#131C2E"
+                      BorderBrush="#22304A"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Margin="0,0,0,8"
+                      Padding="10"
+                      Cursor="Hand"
+                      ToolTip.Tip="雙擊此項目立即跳轉遠端回放（事件前 5 秒）"
+                      Tag="{Binding}"
+                      DoubleTapped="OnResultItemDoubleTapped">
+                <Grid ColumnDefinitions="144,*,Auto">
+                  <!-- Event Thumbnail -->
+                  <Border Grid.Column="0"
+                          Width="136"
+                          Height="78"
+                          CornerRadius="5"
+                          Background="#070A10"
+                          BorderBrush="#26344D"
+                          BorderThickness="1"
+                          ClipToBounds="True">
+                    <Grid>
+                      <Image Source="{Binding Thumbnail}"
+                             Stretch="UniformToFill"
+                             IsVisible="{Binding HasThumbnailImage}" />
+                      <TextBlock Text="無縮圖"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 FontSize="{DynamicResource FontSizeXs}"
+                                 Foreground="#475569"
+                                 IsVisible="{Binding !HasThumbnailImage}" />
+                    </Grid>
+                  </Border>
+
+                  <!-- Event Details -->
+                  <StackPanel Grid.Column="1" Margin="12,0" Spacing="5" VerticalAlignment="Center">
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <Border Background="{Binding CategoryBadgeBrush}" CornerRadius="4" Padding="8,2" Margin="0,0,8,2">
+                        <TextBlock Text="{Binding CategoryLabel}"
+                                   FontSize="{DynamicResource FontSizeSm}"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding CategoryForeground}" />
+                      </Border>
+
+                      <Border Background="#FACC15"
+                              CornerRadius="4"
+                              Padding="9,2"
+                              Margin="0,0,8,2"
+                              IsVisible="{Binding HasPlate}">
+                        <TextBlock Text="{Binding PlateText}"
+                                   FontSize="{DynamicResource FontSizeMd}"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A" />
+                      </Border>
+
+                      <TextBlock Text="{Binding ConfidenceText}"
+                                 FontSize="{DynamicResource FontSizeSm}"
+                                 Foreground="#94A3B8"
+                                 Margin="0,0,8,2"
+                                 VerticalAlignment="Center" />
+
+                      <Border Background="#1E3A5F"
+                              BorderBrush="#38BDF8"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              Margin="0,0,8,2"
+                              IsVisible="{Binding HasMergedBadge}">
+                        <TextBlock Text="{Binding MergedBadgeText}"
+                                   FontSize="{DynamicResource FontSizeXs}"
+                                   FontWeight="SemiBold"
+                                   Foreground="#BAE6FD" />
+                      </Border>
+
+                      <Border Background="#065F46"
+                              BorderBrush="#34D399"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              Margin="0,0,0,2"
+                              IsVisible="{Binding HasLocalVideo}">
+                        <TextBlock Text="🎬 已自動錄影 MP4"
+                                   FontSize="{DynamicResource FontSizeXs}"
+                                   FontWeight="SemiBold"
+                                   Foreground="#D1FAE5" />
+                      </Border>
+                    </WrapPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <TextBlock Text="{Binding TimeText}"
+                                 FontSize="{DynamicResource FontSizeMd}"
+                                 FontWeight="SemiBold"
+                                 Foreground="#E2E8F0" />
+                      <TextBlock Text="{Binding SourceText}"
+                                 FontSize="{DynamicResource FontSizeMd}"
+                                 Foreground="#38BDF8" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding DetailPathText}"
+                               FontSize="{DynamicResource FontSizeXs}"
+                               Foreground="#64748B"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+
+                  <!-- Action Buttons -->
+                  <StackPanel Grid.Column="2"
+                              Orientation="Horizontal"
+                              Spacing="6"
+                              VerticalAlignment="Center">
+                    <Button Content="⏪ 遠端回放"
+                            ToolTip.Tip="在主畫面直接跳轉至事件發生前 5 秒的 DVR 遠端錄影"
+                            Classes="accent"
+                            Padding="10,6"
+                            Tag="{Binding}"
+                            Click="OnJumpRemotePlaybackClick" />
+                    <Button Content="▶ 播放錄影"
+                            ToolTip.Tip="播放本機 10 秒預錄含聲 MP4 事件影片"
+                            Background="#059669"
+                            Foreground="#FFFFFF"
+                            BorderBrush="#34D399"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,6"
+                            FontSize="{DynamicResource FontSizeMd}"
+                            IsVisible="{Binding HasLocalVideo}"
+                            Tag="{Binding}"
+                            Click="OnPlayLocalVideoClick" />
+                    <Button Content="📂"
+                            ToolTip.Tip="在檔案總管中顯示縮圖或錄影檔案"
+                            Classes="tool"
+                            Padding="8,6"
+                            Tag="{Binding}"
+                            Click="OnRevealFileClick" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+
+      <TextBlock x:Name="EmptyStateText"
+                 Text="目前尚無符合條件的 AI 事件紀錄。您可在主畫面勾選「AI 偵測」，或切換上方「📼 遠端錄影 AI 掃描」主動掃描 DVR 歷史錄影！"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 FontSize="{DynamicResource FontSizeMd}"
+                 Foreground="#64748B"
+                 TextWrapping="Wrap"
+                 MaxWidth="580"
+                 TextAlignment="Center"
+                 IsVisible="False" />
+    </Grid>
+
+    <!-- Footer Status Bar (fixed Grid.Column="1" on DbPathText to prevent overlap) -->
+    <Border Grid.Row="3"
+            Background="#0D131F"
+            BorderBrush="#1E293B"
+            BorderThickness="0,1,0,0"
+            Padding="16,7">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="StatusText"
+                   Grid.Column="0"
+                   Text="就緒"
+                   FontSize="{DynamicResource FontSizeSm}"
+                   Foreground="#94A3B8"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+        <TextBlock x:Name="DbPathText"
+                   Grid.Column="1"
+                   FontSize="{DynamicResource FontSizeXs}"
+                   Foreground="#64748B"
+                   Margin="16,0,0,0"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

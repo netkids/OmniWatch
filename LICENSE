@@ -1,0 +1,104 @@
+OmniWatch Dual License (Non-Commercial Free Use & Paid Commercial License)
+OmniWatch 雙軌授權條款（非商業免費使用 / 商業販售付費授權）
+
+Copyright (c) 2026 netkids <netkids@yahoo.com.tw>. All Rights Reserved.
+
+================================================================================
+PART 1: ENGLISH LICENSE TERMS (LEGALLY BINDING)
+================================================================================
+
+OmniWatch is made available under a Dual Licensing model:
+(A) a Free Non-Commercial License, and (B) a Paid Commercial License.
+
+1. FREE NON-COMMERCIAL LICENSE (GRANT OF RIGHTS)
+   Subject to the terms and conditions of this License, the Copyright Holder
+   hereby grants you a worldwide, royalty-free, non-exclusive, revocable
+   license to use, copy, modify, compile, and run the Software solely for:
+   (a) Personal, private, or household monitoring use;
+   (b) Academic research, teaching, learning, and personal evaluation;
+   (c) Non-profit or internal non-commercial technical evaluation.
+
+   You must retain this LICENSE file, copyright notices, and THIRD_PARTY_NOTICES.md
+   in all copies or substantial portions of the Software.
+
+2. COMMERCIAL USE RESTRICTION (PAID COMMERCIAL LICENSE REQUIRED)
+   Without a separate written Commercial License Agreement signed with and paid
+   to the Copyright Holder, you are STRICTLY PROHIBITED from using, copying,
+   modifying, bundling, sublicensing, or distributing the Software (in source
+   or compiled binary form, in whole or in part) for ANY commercial purpose,
+   including but not limited to:
+   (a) Selling, licensing, renting, or charging fees for the Software or any
+       derivative product built upon it;
+   (b) Bundling, pre-installing, or distributing the Software with hardware
+       products (such as DVR, NVR, IPCam, NVR appliances, or security systems);
+   (c) OEM / ODM rebranding, white-labeling, or commercial redistribution;
+   (d) Offering paid monitoring, SaaS, managed security, ALPR/AI analytics,
+       or commercial system integration services to third-party customers;
+   (e) Deploying the Software across commercial enterprises or customer sites
+       as part of a paid project or commercial offering.
+
+   To obtain a Commercial License (per-seat, OEM hardware bundling, source code
+   buyout, or custom enterprise licensing), please contact:
+   - Copyright Holder : netkids
+   - Email            : netkids@yahoo.com.tw
+
+3. THIRD-PARTY OPEN-SOURCE COMPONENTS
+   This Software integrates or dynamically links third-party open-source
+   libraries and AI models (Avalonia UI, CommunityToolkit.Mvvm, ONNX Runtime,
+   Microsoft.Data.Sqlite, FFmpeg LGPL shared libraries, YOLOX-S, PP-OCRv3).
+   All third-party components remain governed by their respective licenses
+   (MIT, Apache-2.0, LGPL-2.1/3.0) as documented in THIRD_PARTY_NOTICES.md.
+   Nothing in this License restricts rights granted to you by those third-party
+   licenses.
+
+4. OFFICIAL PROPRIETARY SDKs (E.G., TUTK KALAY P2P SDK)
+   This repository does NOT include any proprietary third-party SDK binaries or
+   license keys (such as ThroughTek / TUTK Kalay P2P SDK). Any party integrating
+   proprietary SDKs is solely responsible for obtaining valid commercial
+   licenses directly from the respective SDK vendor.
+
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY,
+   WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF,
+   OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+================================================================================
+PART 2: 繁體中文授權條款摘要（輔助閱讀，如有歧義以英文條款為準）
+================================================================================
+
+本軟體 OmniWatch 採用「雙軌授權（Dual License）」模式：
+
+一、免費非商業授權（所有人可免費使用）
+  凡符合以下非營利目的，皆可免費下載、編譯、修改與使用本軟體：
+  1. 個人、家庭或私人自用之監控觀看與管理。
+  2. 學術研究、教學示範、個人技術學習與功能評估測試。
+  3. 非營利組織之非商業內部評估。
+  ※ 任何複製或衍生版本均須完整保留本 LICENSE 檔案、著作權聲明與
+    THIRD_PARTY_NOTICES.md。
+
+二、商業販售與營利使用限制（必須支付授權費用）
+  未經著作權人書面授權並支付授權費用前，嚴禁將本軟體（含原始碼、編譯執行檔、
+  或基於本專案修改之衍生軟體）用於任何商業營利行為，包含但不限於：
+  1. 直接販售、出租、訂閱收費或作為付費軟體之模組進行銷售。
+  2. 隨硬體設備（如 DVR、NVR、網路攝影機、監控主機、弱電工程設備）搭售、
+     預裝或隨貨提供給客戶。
+  3. OEM / ODM 貼牌、更換商標（White-Label）或商業二次散佈。
+  4. 對外提供收費之監控服務、雲端代管、AI 車牌辨識或系統整合專案交付。
+
+  ▶ 商業授權洽詢（含 OEM 硬體搭售、貼牌授權、企業買斷與客製化開發）：
+     著作權人：netkids
+     聯絡信箱：netkids@yahoo.com.tw
+
+三、第三方開源元件與專屬 SDK 聲明
+  1. 本專案所引用之第三方套件與 AI 模型（MIT / Apache-2.0 / LGPL 動態連結）
+     皆保留其原授權條款，詳見 THIRD_PARTY_NOTICES.md。
+  2. 本儲存庫不包含任何專有 P2P SDK（如 TUTK Kalay DLL 與金鑰）；商用整合時
+     須自行向原廠取得合法 SDK 授權。
+
+四、免責聲明
+  本軟體依「現況（AS IS）」提供，不附帶任何明示或默示擔保。著作權人對因使用
+  或無法使用本軟體所導致之任何直接、間接或衍生損害，不負任何法律或賠償責任。

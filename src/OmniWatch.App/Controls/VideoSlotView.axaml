@@ -1,0 +1,218 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OmniWatch.App.ViewModels"
+             xmlns:controls="using:OmniWatch.App.Controls"
+             x:Class="OmniWatch.App.Controls.VideoSlotView"
+             x:DataType="vm:VideoSlotViewModel"
+             DragDrop.AllowDrop="True">
+  <Border x:Name="RootBorder"
+          Background="#070A10"
+          Margin="1.5"
+          BorderBrush="{Binding BorderHighlightBrush}"
+          BorderThickness="1.5"
+          CornerRadius="5"
+          ClipToBounds="True"
+          PointerPressed="OnRootPointerPressed"
+          PointerMoved="OnRootPointerMoved"
+          PointerReleased="OnRootPointerReleased"
+          PointerWheelChanged="OnRootPointerWheelChanged"
+          DoubleTapped="OnRootDoubleTapped">
+    <Grid x:Name="ViewportHost" ClipToBounds="True">
+      <!-- Zoomable & Pannable Video + AI Overlay Surface -->
+      <Grid x:Name="ZoomTransformHost" RenderTransformOrigin="0,0">
+        <!-- Live Decoded Video Surface -->
+        <Image x:Name="VideoImage"
+               Source="{Binding FrameBitmap}"
+               Stretch="{Binding ImageStretch}"
+               RenderOptions.BitmapInterpolationMode="LowQuality"
+               IsVisible="{Binding IsStreaming}" />
+
+        <!-- Real-Time AI Detection Bounding Boxes Overlay -->
+        <controls:AiBoxOverlayControl x:Name="AiOverlay"
+                                      IsVisible="{Binding IsStreaming}" />
+      </Grid>
+
+      <!-- ROI Forensic Marking Rectangle Overlay -->
+      <Canvas x:Name="RoiSelectionCanvas" IsHitTestVisible="False">
+        <Border x:Name="RoiSelectionRect"
+                BorderBrush="#FACC15"
+                BorderThickness="2"
+                Background="#2838BDF8"
+                CornerRadius="3"
+                IsVisible="False" />
+      </Canvas>
+
+      <!-- Idle / Connecting Placeholder -->
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="4"
+                  IsVisible="{Binding !IsStreaming}">
+        <TextBlock Text="{Binding Title}"
+                   HorizontalAlignment="Center"
+                   FontSize="{DynamicResource FontSizeMd}"
+                   FontWeight="SemiBold"
+                   Foreground="#64748B" />
+        <TextBlock Text="{Binding StatusText}"
+                   HorizontalAlignment="Center"
+                   FontSize="{DynamicResource FontSizeXs}"
+                   Foreground="#475569"
+                   TextWrapping="Wrap"
+                   MaxWidth="240"
+                   TextAlignment="Center" />
+      </StackPanel>
+
+      <!-- Top-Left Channel Identity Pill + Independent REC Indicator -->
+      <StackPanel HorizontalAlignment="Left"
+                  VerticalAlignment="Top"
+                  Orientation="Horizontal"
+                  Spacing="4"
+                  Margin="5">
+        <Border Padding="7,2" CornerRadius="4" Background="#B80B0F17" IsVisible="{Binding ShowTopOverlay}">
+          <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontSizeSm}" FontWeight="SemiBold" Foreground="#F1F5F9" />
+        </Border>
+        <Border Padding="6,2" CornerRadius="4" Background="#DC2626" IsVisible="{Binding IsRecording}">
+          <TextBlock Text="{Binding RecordingText}" FontSize="{DynamicResource FontSizeXs}" FontWeight="Bold" Foreground="#FFFFFF" />
+        </Border>
+        <Border Padding="6,2" CornerRadius="4" Background="#D97706" IsVisible="{Binding IsAiAutoRecording}">
+          <TextBlock Text="🤖 AI REC" FontSize="{DynamicResource FontSizeXs}" FontWeight="Bold" Foreground="#FFFFFF" />
+        </Border>
+      </StackPanel>
+
+      <!-- Top-Center ROI Marking Prompt Banner -->
+      <Border HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Margin="0,8,0,0"
+              Padding="12,5"
+              CornerRadius="6"
+              Background="#E64C1D95"
+              BorderBrush="#C4B5FD"
+              BorderThickness="1"
+              IsHitTestVisible="False"
+              IsVisible="{Binding ShowRoiHintBanner}">
+        <TextBlock Text="🎯 已自動暫停並鎖定最清晰幀 — 請按住滑鼠左鍵拖曳框選車牌或人臉（按 Esc 取消並恢復畫面）"
+                   FontSize="{DynamicResource FontSizeSm}"
+                   FontWeight="SemiBold"
+                   Foreground="#FFFFFF" />
+      </Border>
+
+      <!-- Top-Right Stream Quality & Telemetry Pill -->
+      <StackPanel HorizontalAlignment="Right"
+                  VerticalAlignment="Top"
+                  Orientation="Horizontal"
+                  Spacing="3"
+                  Margin="5"
+                  IsVisible="{Binding ShowTopOverlay}">
+        <Border Padding="5,2"
+                CornerRadius="4"
+                Background="#B80B0F17"
+                IsVisible="{Binding IsStreaming}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <TextBlock Text="{Binding ResolutionText}" FontSize="{DynamicResource FontSizeXs}" Foreground="#CBD5E1" />
+            <TextBlock Text="{Binding DecoderText}" FontSize="{DynamicResource FontSizeXs}" Foreground="#38BDF8" />
+            <TextBlock Text="{Binding FpsText}" FontSize="{DynamicResource FontSizeXs}" Foreground="#34D399" />
+          </StackPanel>
+        </Border>
+        <Border Padding="5,2"
+                CornerRadius="4"
+                Background="{Binding QualityBadgeBrush}">
+          <TextBlock Text="{Binding QualityBadgeText}"
+                     FontSize="{DynamicResource FontSizeXs}"
+                     FontWeight="Bold"
+                     Foreground="#FFFFFF" />
+        </Border>
+      </StackPanel>
+
+      <!-- Bottom-Left Single-View Digital Zoom & Forensic ROI Marking Bar -->
+      <StackPanel HorizontalAlignment="Left"
+                  VerticalAlignment="Bottom"
+                  Orientation="Horizontal"
+                  Spacing="5"
+                  Margin="6"
+                  Opacity="0.96"
+                  IsVisible="{Binding ShowSingleViewTools}">
+        <Button Content="🔍-"
+                ToolTip.Tip="縮小畫面（也可使用滑鼠滾輪）"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="#CC162032"
+                BorderBrush="#334155"
+                BorderThickness="1.5"
+                Foreground="#FFFFFF"
+                CornerRadius="6"
+                Click="OnZoomOutClick" />
+        <Button Content="{Binding DigitalZoomText}"
+                ToolTip.Tip="目前數位縮放倍率（點擊一鍵還原 1.0x）"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="#CC0F172A"
+                BorderBrush="#38BDF8"
+                BorderThickness="1.5"
+                Foreground="#38BDF8"
+                FontWeight="Bold"
+                CornerRadius="6"
+                Click="OnZoomResetClick" />
+        <Button Content="🔍+"
+                ToolTip.Tip="放大畫面（最高 8.0x，放大後可拖曳平移）"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="#CC162032"
+                BorderBrush="#334155"
+                BorderThickness="1.5"
+                Foreground="#FFFFFF"
+                CornerRadius="6"
+                Click="OnZoomInClick" />
+        <Button Content="{Binding RoiButtonText}"
+                ToolTip.Tip="標記畫面範圍進行畫質清晰化、人臉與車牌可能性排行再次辨識"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="{Binding RoiButtonBackground}"
+                BorderBrush="{Binding RoiButtonBorder}"
+                BorderThickness="1.5"
+                Foreground="#FFFFFF"
+                FontWeight="SemiBold"
+                CornerRadius="6"
+                Click="OnToggleRoiMarkingClick" />
+      </StackPanel>
+
+      <!-- Bottom-Right Quick Controls (Audio, Snapshot, MP4 Record — active highlight + scales with FontScale) -->
+      <StackPanel HorizontalAlignment="Right"
+                  VerticalAlignment="Bottom"
+                  Orientation="Horizontal"
+                  Spacing="5"
+                  Margin="6"
+                  Opacity="0.95"
+                  IsVisible="{Binding IsAssigned}">
+        <Button Content="{Binding AudioButtonText}"
+                ToolTip.Tip="開啟 / 關閉此通道聲音"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="{Binding AudioButtonBackground}"
+                BorderBrush="{Binding AudioButtonBorder}"
+                BorderThickness="1.5"
+                Foreground="#FFFFFF"
+                CornerRadius="6"
+                Click="OnToggleAudioClick" />
+        <Button Content="📷"
+                ToolTip.Tip="截圖存檔 (PNG)"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="{Binding SnapshotButtonBackground}"
+                BorderBrush="{Binding SnapshotButtonBorder}"
+                BorderThickness="1.5"
+                Foreground="#FFFFFF"
+                CornerRadius="6"
+                Click="OnSnapshotClick" />
+        <Button Content="{Binding RecordButtonText}"
+                ToolTip.Tip="開始 / 停止 MP4 錄影"
+                FontSize="{DynamicResource FontSizeMd}"
+                Padding="{DynamicResource SlotButtonPadding}"
+                Background="{Binding RecordButtonBackground}"
+                BorderBrush="{Binding RecordButtonBorder}"
+                BorderThickness="1.5"
+                Foreground="#FFFFFF"
+                CornerRadius="6"
+                Click="OnRecordClick" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

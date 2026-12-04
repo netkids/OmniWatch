@@ -1,0 +1,36 @@
+# Third-Party Notices
+
+OmniWatch uses the following open-source libraries and AI models under commercial-friendly licenses:
+
+1. **Avalonia UI** (`Avalonia`, `Avalonia.Desktop`, `Avalonia.Themes.Fluent`, `Avalonia.Fonts.Inter`)
+   - License: MIT License
+   - Copyright (c) AvaloniaUI OÜ
+
+2. **CommunityToolkit.Mvvm**
+   - License: MIT License
+   - Copyright (c) .NET Foundation and Contributors
+
+3. **FFmpeg.AutoGen** (Dynamic bindings)
+   - License: GNU Lesser General Public License v3.0 (LGPL-3.0)
+   - Linked dynamically as a separate assembly.
+
+4. **FFmpeg** (Shared Libraries, LGPL build only — built without `--enable-gpl` and without `--enable-nonfree`)
+   - License: GNU Lesser General Public License v2.1 (LGPL-2.1)
+   - Dynamically loaded at runtime (`avcodec-*.dll`, `avformat-*.dll`, `avutil-*.dll`, `swscale-*.dll`).
+   - Source code available at https://ffmpeg.org/download.html
+
+5. **ONNX Runtime (`Microsoft.ML.OnnxRuntime.DirectML`)**
+   - License: MIT License
+   - Copyright (c) Microsoft Corporation
+
+6. **Microsoft.Data.Sqlite & SQLitePCLRaw**
+   - License: MIT License / Apache License 2.0 (SQLite engine in Public Domain)
+   - Copyright (c) .NET Foundation and Contributors
+
+7. **YOLOX-S Object Detection Model (`object_detection_yolox_2022nov.onnx`)**
+   - License: Apache License 2.0
+   - Source: Megvii YOLOX / OpenCV Zoo (`opencv/opencv_zoo`)
+
+8. **PP-OCRv3 English Detection & Recognition Models (`en_PP-OCRv3_det_infer.onnx`, `en_PP-OCRv3_rec_infer.onnx`, `en_dict.txt`)**
+   - License: Apache License 2.0
+   - Source: PaddleOCR / RapidOCR (`PaddlePaddle/PaddleOCR`, `SWHL/RapidOCR`)

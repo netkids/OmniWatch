@@ -1,0 +1,125 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="OmniWatch.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <!-- Dynamic UI Font Scale Tokens (Medium = default baseline) -->
+    <x:Double x:Key="FontSizeXs">12</x:Double>
+    <x:Double x:Key="FontSizeSm">13.5</x:Double>
+    <x:Double x:Key="FontSizeMd">15</x:Double>
+    <x:Double x:Key="FontSizeLg">18</x:Double>
+    <x:Double x:Key="SidebarWidth">330</x:Double>
+    <Thickness x:Key="SlotButtonPadding">9,5</Thickness>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#0B0F17" />
+      <Setter Property="Foreground" Value="#E2E8F0" />
+      <Setter Property="FontFamily" Value="Inter, Microsoft JhengHei UI, Segoe UI, sans-serif" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <!-- Ensure all common input & label controls scale uniformly with Small / Medium / Large FontScale -->
+    <Style Selector="TextBox">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="ComboBoxItem">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="CalendarDatePicker">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="Button.tool">
+      <Setter Property="Background" Value="#162032" />
+      <Setter Property="Foreground" Value="#CBD5E1" />
+      <Setter Property="BorderBrush" Value="#25344D" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+    </Style>
+    <Style Selector="Button.tool:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1E2D45" />
+      <Setter Property="BorderBrush" Value="#38BDF8" />
+    </Style>
+    <Style Selector="Button.accent">
+      <Setter Property="Background" Value="#0284C7" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,5" />
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#0EA5E9" />
+    </Style>
+
+    <!-- Fix CalendarDatePicker icon: replace FluentTheme's broken PART_Button ControlTemplate directly -->
+    <Style Selector="CalendarDatePicker /template/ Button#PART_Button">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  Margin="2,3,4,3"
+                  CornerRadius="3"
+                  Padding="3">
+            <PathIcon x:Name="CalIcon"
+                      Width="14"
+                      Height="14"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Foreground="#CBD5E1"
+                      Data="M19,4H18V2H16V4H8V2H6V4H5C3.89,4 3,4.9 3,6V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V6A2,2 0 0,0 19,4M19,20H5V10H19V20M19,8H5V6H19V8M7,12H12V17H7V12Z" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="CalendarDatePicker /template/ Button#PART_Button:pointerover">
+      <Setter Property="Background" Value="#1E2D45" />
+    </Style>
+    <Style Selector="CalendarDatePicker /template/ Button#PART_Button:pointerover /template/ PathIcon#CalIcon">
+      <Setter Property="Foreground" Value="#38BDF8" />
+    </Style>
+
+    <!-- Enlarged, crisp Hour / Minute / Second dropdown lists (target ONLY #PopupBorder, never ScrollBar borders!) -->
+    <Style Selector="ComboBox.time-picker">
+      <Setter Property="MaxDropDownHeight" Value="420" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox.time-picker /template/ Border#PopupBorder">
+      <Setter Property="MinWidth" Value="104" />
+      <Setter Property="Background" Value="#111827" />
+      <Setter Property="BorderBrush" Value="#38BDF8" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ComboBox.time-picker ComboBoxItem">
+      <Setter Property="FontSize" Value="{DynamicResource FontSizeLg}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#F1F5F9" />
+      <Setter Property="Padding" Value="10,7,18,7" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox.time-picker ComboBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="#0284C7" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="ComboBox.time-picker ComboBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1E2D45" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+/ffmpeg/
+/models/
+*.onnx
+dist/
+*.lic
+src/OmniWatch.Protocols/Native/win-x64/*.dll

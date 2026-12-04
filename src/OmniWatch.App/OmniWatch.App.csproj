@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>OmniWatch</AssemblyName>
+    <RootNamespace>OmniWatch.App</RootNamespace>
+    <ApplicationIcon>Assets\omniwatch.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.*" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.*" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.*" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.*" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OmniWatch.Core\OmniWatch.Core.csproj" />
+    <ProjectReference Include="..\OmniWatch.Protocols\OmniWatch.Protocols.csproj" />
+    <ProjectReference Include="..\OmniWatch.Media\OmniWatch.Media.csproj" />
+    <ProjectReference Include="..\OmniWatch.AI\OmniWatch.AI.csproj" />
+  </ItemGroup>
+</Project>

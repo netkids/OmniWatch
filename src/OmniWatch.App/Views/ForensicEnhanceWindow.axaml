@@ -1,0 +1,384 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:OmniWatch.App.Views"
+        xmlns:controls="using:OmniWatch.App.Controls"
+        x:Class="OmniWatch.App.Views.ForensicEnhanceWindow"
+        Title="OmniWatch — 區域清晰化與車牌／人臉深度辨識"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="1180"
+        Height="760"
+        MinWidth="920"
+        MinHeight="580"
+        WindowStartupLocation="CenterOwner"
+        Background="#0B0F17">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- Top Header & One-Click Clarity Presets -->
+    <Border Grid.Row="0"
+            Background="#111827"
+            BorderBrush="#1E293B"
+            BorderThickness="0,0,0,1"
+            Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="3">
+          <TextBlock Text="🔬 標記區域畫質清晰化 · 人臉與台灣車牌深度辨識"
+                     FontSize="{DynamicResource FontSizeLg}"
+                     FontWeight="Bold"
+                     Foreground="#F8FAFC" />
+          <TextBlock x:Name="SourceInfoText"
+                     Text="準備分析標記區域..."
+                     FontSize="{DynamicResource FontSizeSm}"
+                     Foreground="#94A3B8" />
+        </StackPanel>
+
+        <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Button Content="✨ 自動最佳" Classes="tool" Padding="9,5" Margin="0,2,6,2" Click="OnPresetAutoClick" />
+          <Button Content="🌙 夜間車牌去反光" Classes="accent" Padding="9,5" Margin="0,2,6,2" Click="OnPresetNightPlateClick" />
+          <Button Content="👤 人臉柔和清晰" Classes="tool" Padding="9,5" Margin="0,2,6,2" Click="OnPresetFaceClick" />
+          <Button Content="⚡ 極致銳化" Classes="tool" Padding="9,5" Margin="0,2,0,2" Click="OnPresetSharpenClick" />
+        </WrapPanel>
+      </Grid>
+    </Border>
+
+    <!-- Main Dual-Column Workspace -->
+    <Grid Grid.Row="1" ColumnDefinitions="1.15*,14,0.85*" Margin="14,12">
+      <!-- Left: Side-by-side Clarity Comparison + Fine-Tuning Controls -->
+      <Grid Grid.Column="0" RowDefinitions="*,Auto">
+        <!-- Before / After Preview Cards -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,10,*">
+          <Border Grid.Column="0"
+                  Background="#0D1422"
+                  BorderBrush="#1E293B"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10">
+            <Grid RowDefinitions="Auto,*">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                <TextBlock Grid.Column="0"
+                           x:Name="OriginalLabel"
+                           Text="原始標記範圍"
+                           FontSize="{DynamicResource FontSizeMd}"
+                           FontWeight="SemiBold"
+                           Foreground="#94A3B8"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <CheckBox x:Name="QuadLocatorCheck"
+                            IsChecked="True"
+                            Content="📐 4點定位"
+                            Foreground="#FACC15"
+                            FontWeight="SemiBold"
+                            FontSize="{DynamicResource FontSizeSm}"
+                            ToolTip.Tip="拖曳圖上 1/2/3/4 四個角點對準車牌四角，即時執行透視拉正並重新辨識"
+                            IsCheckedChanged="OnQuadLocatorToggleChanged" />
+                  <Button Content="↺ 重設四角"
+                          Classes="tool"
+                          Padding="7,2"
+                          FontSize="{DynamicResource FontSizeXs}"
+                          ToolTip.Tip="將 4 個定位角點恢復預設位置"
+                          Click="OnResetQuadClick" />
+                </StackPanel>
+              </Grid>
+              <Border Grid.Row="1" Background="#05070C" CornerRadius="5" ClipToBounds="True">
+                <Grid>
+                  <Image x:Name="OriginalPreviewImage" Stretch="Uniform" />
+                  <controls:QuadPointOverlayControl x:Name="QuadOverlay" />
+                </Grid>
+              </Border>
+            </Grid>
+          </Border>
+
+          <Border Grid.Column="2"
+                  Background="#0D1422"
+                  BorderBrush="#0284C7"
+                  BorderThickness="1.5"
+                  CornerRadius="8"
+                  Padding="10">
+            <Grid RowDefinitions="Auto,*">
+              <TextBlock Grid.Row="0"
+                         x:Name="EnhancedLabel"
+                         Text="清晰化增強結果"
+                         FontSize="{DynamicResource FontSizeMd}"
+                         FontWeight="Bold"
+                         Foreground="#38BDF8"
+                         Margin="0,0,0,8" />
+              <Border Grid.Row="1" Background="#05070C" CornerRadius="5" ClipToBounds="True">
+                <Image x:Name="EnhancedPreviewImage" Stretch="Uniform" />
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- Fine-Tuning Sliders -->
+        <Border Grid.Row="1"
+                Background="#111827"
+                BorderBrush="#1E293B"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,10"
+                Margin="0,10,0,0">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="Auto,*,60,16,Auto,*,60">
+              <TextBlock Grid.Column="0" Text="傾斜扶正" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" />
+              <Slider Grid.Column="1" x:Name="RotationSlider" Minimum="-25" Maximum="25" Value="0" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="2" x:Name="RotationValText" Text="0.0°" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+
+              <TextBlock Grid.Column="4" Text="水平梯形" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" ToolTip.Tip="校正左右側拍造成的梯形透視變形（正值拉寬右側、負值拉寬左側）" />
+              <Slider Grid.Column="5" x:Name="HorizKeystoneSlider" Minimum="-0.35" Maximum="0.35" Value="0" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="6" x:Name="HorizKeystoneValText" Text="0.00" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*,60,16,Auto,*,60">
+              <TextBlock Grid.Column="0" Text="垂直梯形" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" ToolTip.Tip="校正高架俯拍造成的上寬下窄或上窄下寬梯形變形" />
+              <Slider Grid.Column="1" x:Name="VertKeystoneSlider" Minimum="-0.35" Maximum="0.35" Value="0" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="2" x:Name="VertKeystoneValText" Text="0.00" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+
+              <TextBlock Grid.Column="4" Text="抗反光 Gamma" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" />
+              <Slider Grid.Column="5" x:Name="GammaSlider" Minimum="0.5" Maximum="2.2" Value="1.35" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="6" x:Name="GammaValText" Text="1.35" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*,60,16,Auto,*,60">
+              <TextBlock Grid.Column="0" Text="對比度" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" />
+              <Slider Grid.Column="1" x:Name="ContrastSlider" Minimum="0.8" Maximum="2.2" Value="1.35" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="2" x:Name="ContrastValText" Text="1.35" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+
+              <TextBlock Grid.Column="4" Text="銳化強度" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" />
+              <Slider Grid.Column="5" x:Name="SharpenSlider" Minimum="0.0" Maximum="2.6" Value="1.45" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="6" x:Name="SharpenValText" Text="1.45" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*,60,16,Auto">
+              <TextBlock Grid.Column="0" Text="夜間降噪" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="{DynamicResource FontSizeSm}" />
+              <Slider Grid.Column="1" x:Name="DenoiseSlider" Minimum="0.0" Maximum="1.0" Value="0.40" ValueChanged="OnSliderChanged" />
+              <TextBlock Grid.Column="2" x:Name="DenoiseValText" Text="0.40" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeSm}" />
+
+              <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button Content="↺ 角度歸零"
+                        ToolTip.Tip="將旋轉與水平／垂直梯形重設為 0"
+                        Classes="tool"
+                        Padding="9,5"
+                        Click="OnResetGeometryClick" />
+                <Button x:Name="ReAnalyzeBtn"
+                        Content="🔄 套用並再次辨識"
+                        Classes="accent"
+                        Padding="12,5"
+                        Click="OnReAnalyzeClick" />
+                <Button Content="📷 儲存清晰圖"
+                        Classes="tool"
+                        Padding="10,5"
+                        Click="OnSaveEnhancedImageClick" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Right: Ranked Plate Possibility List + Face / Object Analysis -->
+      <Grid Grid.Column="2" RowDefinitions="*,Auto">
+        <!-- Section 1: Ranked Taiwan License Plate Possibilities -->
+        <Border Grid.Row="0"
+                Background="#111827"
+                BorderBrush="#1E293B"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12">
+          <Grid RowDefinitions="Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+              <StackPanel>
+                <TextBlock Text="🔢 車牌號碼可能性排行（依辨識度）"
+                           FontSize="{DynamicResource FontSizeMd}"
+                           FontWeight="Bold"
+                           Foreground="#FACC15" />
+                <TextBlock Text="多濾鏡＋次佳字元推測綜合排序；斜拍車牌可先調整左方「傾斜扶正」再點重新辨識"
+                           FontSize="{DynamicResource FontSizeXs}"
+                           Foreground="#94A3B8"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <TextBlock Grid.Column="1"
+                         x:Name="PlateCountBadge"
+                         Text="分析中..."
+                         FontSize="{DynamicResource FontSizeSm}"
+                         Foreground="#38BDF8"
+                         VerticalAlignment="Center" />
+            </Grid>
+
+            <Grid Grid.Row="1">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="PlateCandidatesList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="views:PlateCandidateRowItem">
+                      <Border Background="#162033"
+                              BorderBrush="{Binding RowBorderBrush}"
+                              BorderThickness="1.2"
+                              CornerRadius="7"
+                              Margin="0,0,0,7"
+                              Padding="10,8">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <!-- Rank + Big Plate Pill -->
+                          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Border Background="{Binding RankBadgeBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding RankText}"
+                                         FontSize="{DynamicResource FontSizeSm}"
+                                         FontWeight="Bold"
+                                         Foreground="#0F172A" />
+                            </Border>
+                            <Border Background="#FACC15" CornerRadius="5" Padding="10,3" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding PlateNumber}"
+                                         FontSize="{DynamicResource FontSizeLg}"
+                                         FontWeight="Bold"
+                                         Foreground="#0F172A" />
+                            </Border>
+                          </StackPanel>
+
+                          <!-- Confidence Bar & Note -->
+                          <StackPanel Grid.Column="1" Margin="10,0" Spacing="4" VerticalAlignment="Center">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <ProgressBar Grid.Column="0"
+                                           Minimum="0"
+                                           Maximum="100"
+                                           Value="{Binding ConfidencePercent}"
+                                           MinWidth="40"
+                                           Height="7"
+                                           Foreground="{Binding ConfidenceBrush}"
+                                           Background="#0B1220"
+                                           VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding ConfidenceText}"
+                                         FontSize="{DynamicResource FontSizeSm}"
+                                         FontWeight="Bold"
+                                         Foreground="{Binding ConfidenceBrush}"
+                                         MinWidth="44"
+                                         TextAlignment="Right"
+                                         Margin="6,0,0,0"
+                                         VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Text="{Binding SourceNote}"
+                                       FontSize="{DynamicResource FontSizeXs}"
+                                       Foreground="#94A3B8"
+                                       TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+
+                          <!-- Quick Actions -->
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button Content="📋"
+                                    ToolTip.Tip="複製此車牌號碼"
+                                    Classes="tool"
+                                    Padding="7,4"
+                                    Tag="{Binding}"
+                                    Click="OnCopyPlateClick" />
+                            <Button Content="💾"
+                                    ToolTip.Tip="將此車牌與清晰化圖片建檔至事件資料庫"
+                                    Classes="tool"
+                                    Padding="7,4"
+                                    Tag="{Binding}"
+                                    Click="OnSavePlateEventClick" />
+                            <Button Content="🔍"
+                                    ToolTip.Tip="以這個車牌號碼查詢歷史紀錄"
+                                    Classes="accent"
+                                    Padding="7,4"
+                                    Tag="{Binding}"
+                                    Click="OnSearchPlateHistoryClick" />
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+
+              <TextBlock x:Name="NoPlateHintText"
+                         Text="此區域目前未辨識出符合台灣車牌格式的號碼。若車牌傾斜或夜間過亮，可微調左側「傾斜扶正」或點「🌙 夜間車牌去反光」後按「🔄 套用並再次辨識」。"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         FontSize="{DynamicResource FontSizeSm}"
+                         Foreground="#64748B"
+                         TextWrapping="Wrap"
+                         TextAlignment="Center"
+                         Margin="16"
+                         IsVisible="False" />
+            </Grid>
+          </Grid>
+        </Border>
+
+        <!-- Section 2: Face & Object Clarity Highlights -->
+        <Border Grid.Row="1"
+                Background="#111827"
+                BorderBrush="#1E293B"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12"
+                Margin="0,10,0,0">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="👤 人臉／物件深度偵測"
+                         FontSize="{DynamicResource FontSizeMd}"
+                         FontWeight="Bold"
+                         Foreground="#34D399" />
+              <TextBlock Grid.Column="1"
+                         x:Name="ObjectSummaryText"
+                         Text="分析中..."
+                         FontSize="{DynamicResource FontSizeSm}"
+                         Foreground="#94A3B8" />
+            </Grid>
+
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MaxHeight="120">
+              <ItemsControl x:Name="FaceHighlightsList">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="views:FaceHighlightItem">
+                    <Border Background="#0B1220"
+                            BorderBrush="#34D399"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="4">
+                      <StackPanel Spacing="3">
+                        <Image Source="{Binding Portrait}" Width="88" Height="88" Stretch="UniformToFill" />
+                        <TextBlock Text="{Binding Caption}"
+                                   FontSize="{DynamicResource FontSizeXs}"
+                                   Foreground="#D1FAE5"
+                                   HorizontalAlignment="Center" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <TextBlock x:Name="NoFaceHintText"
+                       Text="若框選的即是單張人臉，請直接點上方「👤 人臉柔和清晰」並按「📷 儲存清晰圖」匯出高清特寫。"
+                       FontSize="{DynamicResource FontSizeXs}"
+                       Foreground="#64748B"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <!-- Bottom Status Bar -->
+    <Border Grid.Row="2"
+            Background="#0D131F"
+            BorderBrush="#1E293B"
+            BorderThickness="0,1,0,0"
+            Padding="16,7">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="StatusText"
+                   Grid.Column="0"
+                   Text="正在執行畫質清晰化與 AI 深度辨識..."
+                   FontSize="{DynamicResource FontSizeSm}"
+                   Foreground="#94A3B8"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                Content="關閉視窗"
+                Classes="tool"
+                Padding="12,4"
+                Click="OnCloseClick" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

@@ -1,0 +1,400 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OmniWatch.App.ViewModels"
+        xmlns:models="using:OmniWatch.Core.Models"
+        x:Class="OmniWatch.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="OmniWatch — 多端點智慧監控視牆"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="1540"
+        Height="880"
+        MinWidth="1060"
+        MinHeight="640"
+        Background="#0B0F17">
+
+  <Grid x:Name="RootLayoutGrid" RowDefinitions="Auto,*,Auto">
+    <!-- Top Command Bar (docked in Row 0 normally; floats over top in FullScreen on hover) -->
+    <Border x:Name="TopBarBorder"
+            Grid.Row="0"
+            MinHeight="48"
+            Background="#EB111827"
+            BorderBrush="#1E293B"
+            BorderThickness="0,0,0,1"
+            Padding="12,6"
+            ZIndex="35"
+            IsVisible="{Binding ShowTopBar}"
+            PointerEntered="OnTopBarPointerEntered"
+            PointerExited="OnTopBarPointerExited">
+      <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <!-- Group 1: Brand & Current Site Indicator -->
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,2,14,2">
+          <Image Source="avares://OmniWatch/Assets/omniwatch.png" Width="22" Height="22" VerticalAlignment="Center" />
+          <TextBlock Text="OmniWatch" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+          <Border Width="1" Height="18" Background="#1E293B" Margin="2,0" />
+          <TextBlock Text="{Binding ActiveSiteBanner}" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <!-- Group 2: Grid Layout Switcher (1 / 4 / 1+5 / 9 / 16 / 25 / 36) -->
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,2,12,2">
+          <Button Content="1" ToolTip.Tip="單畫面 (1×1 自動主碼流)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Single1x1" />
+          <Button Content="4" ToolTip.Tip="4 格 (2×2)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Quad2x2" />
+          <Button Content="1+5" ToolTip.Tip="6 格 (1大主碼流 + 5小子碼流)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Six1Plus5" />
+          <Button Content="9" ToolTip.Tip="9 格 (3×3)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Nine3x3" />
+          <Button Content="16" ToolTip.Tip="16 格 (4×4)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Sixteen4x4" />
+          <Button Content="25" ToolTip.Tip="25 格 (5×5)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="TwentyFive5x5" />
+          <Button Content="36" ToolTip.Tip="36 格 (6×6)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="ThirtySix6x6" />
+        </StackPanel>
+
+        <!-- Group 3: Display & Layout Preferences -->
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,12,2">
+          <Button Content="{Binding StretchModeButtonText}" Classes="tool" Padding="8,4" Command="{Binding ToggleStretchModeCommand}" />
+          <Button Content="{Binding FontScaleButtonText}" ToolTip.Tip="切換介面文字大小：小 / 中 / 大" Classes="tool" Padding="8,4" Command="{Binding CycleFontScaleCommand}" />
+          <Button Content="{Binding SidebarPositionButtonText}" ToolTip.Tip="切換站點清單顯示於左側或右側（全螢幕感應邊緣同步切換）" Classes="tool" Padding="8,4" Command="{Binding ToggleSidebarPositionCommand}" />
+          <CheckBox IsChecked="{Binding ShowOverlayInfo}" Content="顯示資訊" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="切換是否顯示畫面上方的通道標題與解析度/FPS資訊" />
+          <CheckBox IsChecked="{Binding EnableAudioNoiseReduction}" Content="語音降噪" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="過濾 60Hz 電源哼聲、高頻電流嘶嘶聲與背景靜態底噪（同步套用於播放與 MP4 錄影）" />
+          <CheckBox IsChecked="{Binding EnableAiDetection}" Content="AI 偵測" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="即時偵測人員、車輛與台灣車牌（DirectML GPU 加速）並自動建立可搜尋事件索引" />
+          <CheckBox IsChecked="{Binding EnableAiAutoRecord}" Content="AI 預錄" FontSize="{DynamicResource FontSizeSm}" Foreground="#FBBF24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="偵測到人、車或車牌時，自動從事件發生前 10 秒開始錄成含降噪聲音的 MP4" />
+          <Button Content="🔍 智慧搜尋" ToolTip.Tip="搜尋 AI 偵測到的人員、車輛、台灣車牌，一鍵跳轉遠端回放或匯出 CSV" Classes="tool" Padding="8,4" Click="OnOpenSmartSearchClick" />
+          <Button Content="{Binding FullScreenButtonText}" ToolTip.Tip="全螢幕模式 (F11 / Esc 退出)" Classes="tool" Padding="8,4" Command="{Binding ToggleFullScreenCommand}" />
+        </StackPanel>
+
+        <!-- Group 4: Playback, AutoPlay & Stream Controls -->
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,0,2">
+          <Button Content="{Binding PlaybackToggleButtonText}" Classes="tool" Padding="8,4" Command="{Binding TogglePlaybackModeCommand}" ToolTip.Tip="依目前站點切換遠端錄影回放（多畫面子碼流 / 單畫面主碼流）" />
+          <CheckBox IsChecked="{Binding AutoPlayOnStartup}" Content="自動播放" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="下次開啟自動還原上次視牆並播放" />
+          <Button Content="📁 錄影夾" ToolTip.Tip="開啟截圖 (Snapshots) 與錄影 (Records) 儲存資料夾" Classes="tool" Padding="8,4" Command="{Binding OpenMediaFolderCommand}" />
+          <Button Content="匯入" ToolTip.Tip="從 iWatchDVR.xml 匯入站點清單" Classes="tool" Padding="8,4" Command="{Binding ImportFromIWatchDvrCommand}" />
+          <Button Content="▶ 播放" Classes="accent" Padding="10,4" Command="{Binding StartAllCommand}" IsVisible="{Binding !IsPlaying}" />
+          <Button Content="■ 停止" Classes="tool" Padding="10,4" Command="{Binding StopAllCommand}" IsVisible="{Binding IsPlaying}" />
+          <Button Content="✕ 關閉程式"
+                  ToolTip.Tip="關閉 OmniWatch（下次開啟將自動恢復全螢幕）"
+                  Background="#B91C1C"
+                  Foreground="#FFFFFF"
+                  BorderBrush="#F87171"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,4"
+                  FontSize="{DynamicResource FontSizeMd}"
+                  FontWeight="SemiBold"
+                  IsVisible="{Binding IsFullScreen}"
+                  Click="OnCloseAppClick" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+
+    <!-- Main Workspace -->
+    <Grid x:Name="WorkspaceGrid" Grid.Row="1" ColumnDefinitions="Auto,*">
+      <!-- Left Sidebar: Multi-Site Groups + Individual DVR Endpoints (docks normally; floats on left-edge hover in FullScreen) -->
+      <Border x:Name="SidebarBorder"
+              Grid.Column="0"
+              Width="{DynamicResource SidebarWidth}"
+              Background="#F20F1522"
+              BorderBrush="#25344D"
+              BorderThickness="0,0,1,0"
+              ZIndex="30"
+              IsVisible="{Binding ShowSidebar}"
+              PointerEntered="OnSidebarPointerEntered"
+              PointerExited="OnSidebarPointerExited">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+          <!-- Section 1: Multi-Site Integrated Groups -->
+          <Border Grid.Row="0" Padding="10,8" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Background="#121A2A">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="多點整合站點（雙擊開啟）" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                <TextBlock Text="可自訂混排 4 / 9 / 16 / 25 / 36 格" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="+ 整合" Classes="accent" Padding="8,3" FontSize="{DynamicResource FontSizeSm}" Click="OnAddPresetClick" />
+            </Grid>
+          </Border>
+
+          <ScrollViewer Grid.Row="1" MaxHeight="210" Padding="8,6">
+            <ItemsControl ItemsSource="{Binding Presets}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:LayoutPreset">
+                  <Border Background="#162033"
+                          BorderBrush="#24344D"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Margin="0,0,0,5"
+                          Padding="8,6"
+                          Tag="{Binding}"
+                          DoubleTapped="OnPresetDoubleTapped">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding Slots.Count, StringFormat='{}{0} 路'}" FontSize="{DynamicResource FontSizeXs}" Foreground="#38BDF8" />
+                          <TextBlock Text="{Binding GridMode}" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+                        </StackPanel>
+                      </StackPanel>
+                      <Button Grid.Column="1" Content="編輯" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="4,0,0,0"
+                              Tag="{Binding}" Click="OnEditPresetClick" />
+                      <Button Grid.Column="2" Content="✕" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="3,0,0,0"
+                              Tag="{Binding}" Click="OnDeletePresetClick" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- Section 2: DVR Endpoints Pool -->
+          <Grid Grid.Row="2" RowDefinitions="Auto,*">
+            <Border Grid.Row="0" Padding="10,8" BorderBrush="#1E293B" BorderThickness="0,1,0,1" Background="#121A2A">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                  <TextBlock Text="DVR 站點裝置（雙擊快開）" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                  <TextBlock Text="記憶各站點分割狀態 · 展開可單選通道" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="+ 新增" Classes="accent" Padding="8,3" FontSize="{DynamicResource FontSizeSm}" Click="OnAddEndpointClick" />
+              </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" Padding="8,6">
+              <ItemsControl ItemsSource="{Binding Endpoints}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DvrEndpointItemViewModel">
+                    <Border Background="#141C2B"
+                            BorderBrush="#1E293B"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Margin="0,0,0,6"
+                            Padding="8"
+                            Tag="{Binding}"
+                            DoubleTapped="OnEndpointDoubleTapped">
+                      <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                          <Border Grid.Column="0"
+                                  Width="8" Height="8"
+                                  CornerRadius="4"
+                                  Background="{Binding StatusDotColor}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,7,0" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Subtitle}" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <Button Grid.Column="2" Content="通道" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="4,0,0,0"
+                                  Tag="{Binding}" Click="OnToggleExpandEndpointClick" />
+                          <Button Grid.Column="3" Content="⋯" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="3,0,0,0"
+                                  Tag="{Binding}" Click="OnEndpointMenuClick" />
+                        </Grid>
+
+                        <StackPanel IsVisible="{Binding IsExpanded}" Spacing="4" Margin="0,2,0,0">
+                          <ItemsControl ItemsSource="{Binding Channels}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:DvrChannelItemViewModel">
+                                <Button Content="{Binding Label}"
+                                        Classes="tool"
+                                        MinWidth="54"
+                                        Margin="2"
+                                        Padding="5,3"
+                                        FontSize="{DynamicResource FontSizeSm}"
+                                        HorizontalContentAlignment="Center"
+                                        Tag="{Binding}"
+                                        Click="OnChannelClick" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+
+          <!-- Sidebar Footer Tip -->
+          <Border Grid.Row="3" Padding="10,7" Background="#0C111C" BorderBrush="#1E293B" BorderThickness="0,1,0,0">
+            <TextBlock Text="雙擊畫面格：單畫面主碼流 ↔ 多畫面子碼流 | F11：全螢幕"
+                       FontSize="{DynamicResource FontSizeXs}"
+                       Foreground="#64748B"
+                       TextWrapping="Wrap" />
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Center Area: Optional Remote Playback Bar + Video Wall -->
+      <Grid x:Name="CenterAreaGrid" Grid.Column="1" RowDefinitions="Auto,*" Background="#05070C">
+        <!-- Remote Recording Playback Control Bar -->
+        <Border x:Name="PlaybackBarBorder"
+                Grid.Row="0"
+                Background="#EB141E30"
+                BorderBrush="#0EA5E9"
+                BorderThickness="0,0,0,1.5"
+                Padding="12,6"
+                ZIndex="34"
+                IsVisible="{Binding ShowPlaybackBar}"
+                PointerEntered="OnTopBarPointerEntered"
+                PointerExited="OnTopBarPointerExited">
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- Group 1: Date & H:M:S Picker -->
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,2,12,2">
+              <Border Background="#0369A1" CornerRadius="4" Padding="7,3" VerticalAlignment="Center">
+                <TextBlock Text="⏪ 遠端回放" FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#FFFFFF" />
+              </Border>
+              <CalendarDatePicker x:Name="PlaybackDatePicker"
+                                  SelectedDate="{Binding PlaybackDate}"
+                                  MinWidth="156"
+                                  FontSize="{DynamicResource FontSizeMd}"
+                                  Watermark="選擇日期"
+                                  CalendarOpened="OnTopBarPopupOpened"
+                                  CalendarClosed="OnTopBarPopupClosed" />
+              <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" ToolTip.Tip="可點擊下拉捲動選擇時／分／秒，或將滑鼠移至欄位上直接滾輪微調">
+                <ComboBox x:Name="PlaybackHourCombo"
+                          Classes="time-picker"
+                          ItemsSource="{Binding HourOptions}"
+                          SelectedIndex="{Binding PlaybackHour}"
+                          MinWidth="74"
+                          FontSize="{DynamicResource FontSizeMd}"
+                          DropDownOpened="OnTopBarPopupOpened"
+                          DropDownClosed="OnTopBarPopupClosed"
+                          PointerWheelChanged="OnTimeComboWheelChanged" />
+                <TextBlock Text=":" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" />
+                <ComboBox x:Name="PlaybackMinuteCombo"
+                          Classes="time-picker"
+                          ItemsSource="{Binding MinuteSecondOptions}"
+                          SelectedIndex="{Binding PlaybackMinute}"
+                          MinWidth="74"
+                          FontSize="{DynamicResource FontSizeMd}"
+                          DropDownOpened="OnTopBarPopupOpened"
+                          DropDownClosed="OnTopBarPopupClosed"
+                          PointerWheelChanged="OnTimeComboWheelChanged" />
+                <TextBlock Text=":" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center" />
+                <ComboBox x:Name="PlaybackSecondCombo"
+                          Classes="time-picker"
+                          ItemsSource="{Binding MinuteSecondOptions}"
+                          SelectedIndex="{Binding PlaybackSecond}"
+                          MinWidth="74"
+                          FontSize="{DynamicResource FontSizeMd}"
+                          DropDownOpened="OnTopBarPopupOpened"
+                          DropDownClosed="OnTopBarPopupClosed"
+                          PointerWheelChanged="OnTimeComboWheelChanged" />
+              </StackPanel>
+              <Button Content="▶ 開始回放" Classes="accent" Padding="10,4" Command="{Binding StartPlaybackFromPickerCommand}" />
+            </StackPanel>
+
+            <!-- Group 2: Transport Controls (Rewind / Step Back / Pause-Resume / Normal 1x / Step Forward / Fast Forward) -->
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,2,12,2">
+              <Button Content="{Binding RewindButtonText}"
+                      ToolTip.Tip="循環切換連續倒帶速度：-2x → -4x → -8x → 恢復 1x"
+                      Background="{Binding RewindButtonBackground}"
+                      BorderBrush="{Binding RewindButtonBorder}"
+                      BorderThickness="1.5"
+                      Foreground="#FFFFFF"
+                      CornerRadius="6"
+                      Padding="9,4"
+                      FontSize="{DynamicResource FontSizeSm}"
+                      FontWeight="SemiBold"
+                      Command="{Binding CyclePlaybackRewindCommand}" />
+              <Button Content="⏮ -10s"
+                      ToolTip.Tip="快退 10 秒"
+                      Classes="tool"
+                      Padding="7,4"
+                      FontSize="{DynamicResource FontSizeSm}"
+                      Command="{Binding SeekPlaybackOffsetSecondsCommand}"
+                      CommandParameter="-10" />
+              <Button Content="{Binding PauseResumeButtonText}"
+                      ToolTip.Tip="暫停定格畫面 / 原點繼續回放（快捷鍵：Space 空白鍵）"
+                      Background="{Binding PauseButtonBackground}"
+                      BorderBrush="{Binding PauseButtonBorder}"
+                      BorderThickness="1.5"
+                      Foreground="#FFFFFF"
+                      CornerRadius="6"
+                      Padding="10,4"
+                      FontSize="{DynamicResource FontSizeSm}"
+                      FontWeight="SemiBold"
+                      Command="{Binding TogglePlaybackPauseCommand}" />
+              <Button Content="▶ 1x"
+                      ToolTip.Tip="恢復正常 1x 原速播放"
+                      Classes="accent"
+                      Padding="8,4"
+                      FontSize="{DynamicResource FontSizeSm}"
+                      IsVisible="{Binding ShowResetNormalSpeedButton}"
+                      Command="{Binding ResetPlaybackNormalSpeedCommand}" />
+              <Button Content="⏭ +10s"
+                      ToolTip.Tip="快進 10 秒"
+                      Classes="tool"
+                      Padding="7,4"
+                      FontSize="{DynamicResource FontSizeSm}"
+                      Command="{Binding SeekPlaybackOffsetSecondsCommand}"
+                      CommandParameter="10" />
+              <Button Content="{Binding FastForwardButtonText}"
+                      ToolTip.Tip="循環切換連續快進速度：2x → 4x → 8x → 恢復 1x"
+                      Background="{Binding FastForwardButtonBackground}"
+                      BorderBrush="{Binding FastForwardButtonBorder}"
+                      BorderThickness="1.5"
+                      Foreground="#FFFFFF"
+                      CornerRadius="6"
+                      Padding="9,4"
+                      FontSize="{DynamicResource FontSizeSm}"
+                      FontWeight="SemiBold"
+                      Command="{Binding CyclePlaybackFastForwardCommand}" />
+            </StackPanel>
+
+            <!-- Group 3: Playback Clock & Live Return -->
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,2,0,2">
+              <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,3">
+                <TextBlock Text="{Binding CurrentPlaybackClockText}" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center" />
+              </Border>
+              <Button Content="🔴 返回即時" Classes="tool" Padding="9,4" Command="{Binding SwitchToLiveModeCommand}" />
+            </StackPanel>
+          </WrapPanel>
+        </Border>
+
+        <!-- Video Wall -->
+        <Grid Grid.Row="1">
+          <Border Padding="2">
+            <Grid x:Name="VideoWallGrid" />
+          </Border>
+        </Grid>
+      </Grid>
+
+      <!-- FullScreen Side-Edge Hover Trigger Zone (moves to Left or Right based on SidebarPosition) -->
+      <Border x:Name="SideEdgeTrigger"
+              Grid.Column="0"
+              Grid.ColumnSpan="2"
+              HorizontalAlignment="Left"
+              Width="14"
+              Background="Transparent"
+              ZIndex="25"
+              IsVisible="{Binding IsFullScreen}"
+              PointerEntered="OnSideEdgePointerEntered"
+              PointerExited="OnSideEdgePointerExited" />
+    </Grid>
+
+    <!-- FullScreen Top-Edge Hover Trigger Zone (dwell 220ms to reveal top command bar) -->
+    <Border x:Name="TopEdgeTrigger"
+            Grid.Row="0"
+            Grid.RowSpan="2"
+            VerticalAlignment="Top"
+            Height="12"
+            Background="Transparent"
+            ZIndex="26"
+            IsVisible="{Binding IsFullScreen}"
+            PointerEntered="OnTopEdgePointerEntered"
+            PointerExited="OnTopEdgePointerExited" />
+
+    <!-- Bottom Telemetry Status Bar (auto-hidden in FullScreen) -->
+    <Border Grid.Row="2"
+            MinHeight="28"
+            Background="#0D131F"
+            BorderBrush="#1E293B"
+            BorderThickness="0,1,0,0"
+            Padding="12,3"
+            IsVisible="{Binding ShowChrome}">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <TextBlock Grid.Column="0" Text="{Binding ActivityStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="1" Text="{Binding AiStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="2" Text="{Binding DragLockStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="3" Text="{Binding EngineStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#38BDF8" VerticalAlignment="Center" Margin="14,0,0,0" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

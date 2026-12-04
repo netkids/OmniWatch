@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>OmniWatch.Protocols</AssemblyName>
+    <RootNamespace>OmniWatch.Protocols</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OmniWatch.Core\OmniWatch.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Drop-in official TUTK Kalay Windows x64 SDK DLLs (IOTCAPIs.dll, P2PTunnelAPIs.dll, TUTKGlobalAPIs.dll) -->
+    <None Include="Native\win-x64\*.dll"
+          Condition="Exists('Native\win-x64')"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Link="%(Filename)%(Extension)" />
+    <!-- Optional license file drop-in for internal official builds (gitignored in repo) -->
+    <None Include="Native\win-x64\tutk.lic"
+          Condition="Exists('Native\win-x64\tutk.lic')"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Link="tutk.lic" />
+  </ItemGroup>
+</Project>
