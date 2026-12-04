@@ -62,6 +62,7 @@ public static class TutkNativeLibrary
     private static P2PTunnelLastIotcErrorDelegate? _lastIotcError;
 
     private static string? _configuredLicenseKey;
+    private static string? _cloudProvisionedKey;
     private static bool _isAgentInitialized;
 
     public static bool IsSdkAvailable
@@ -88,16 +89,45 @@ public static class TutkNativeLibrary
     }
 
     /// <summary>
+    /// Injects or revokes a TUTK License Key dynamically provisioned by the official Cloud License API.
+    /// </summary>
+    public static void SetCloudProvisionedKey(string? licenseKey)
+    {
+        lock (SyncLock)
+        {
+            var normalized = string.IsNullOrWhiteSpace(licenseKey) ? null : licenseKey.Trim();
+            if (string.Equals(_cloudProvisionedKey, normalized, StringComparison.Ordinal))
+                return;
+
+            _cloudProvisionedKey = normalized;
+            // If key was revoked or rotated while initialized, tear down so next connect re-validates cleanly
+            if (_isAgentInitialized && normalized is null)
+            {
+                try { _agentDeInit?.Invoke(); } catch { }
+                _isAgentInitialized = false;
+                StatusMessage = "雲端 TUTK 授權已撤銷或停用";
+            }
+        }
+    }
+
+    /// <summary>
     /// Resolves the official TUTK License Key using the following precedence:
     ///   1. OMNIWATCH_TUTK_LICENSE_KEY environment variable (debug / staging override)
-    ///   2. Compile-time encrypted key embedded inside OmniWatch.Protocols.dll (recommended for official releases — no .lic shipped!)
-    ///   3. Optional local developer tutk.lic file or config.json fallback
+    ///   2. Dynamic key provisioned securely in memory by the official Cloud License API (recommended!)
+    ///   3. Compile-time encrypted key embedded inside OmniWatch.Protocols.dll (no .lic shipped!)
+    ///   4. Optional local developer tutk.lic file or config.json fallback
     /// </summary>
     public static string? ResolveLicenseKey()
     {
         var envKey = Environment.GetEnvironmentVariable(LicenseKeyEnvVar);
         if (!string.IsNullOrWhiteSpace(envKey))
             return envKey.Trim();
+
+        lock (SyncLock)
+        {
+            if (!string.IsNullOrWhiteSpace(_cloudProvisionedKey))
+                return _cloudProvisionedKey;
+        }
 
         var embeddedKey = TutkEmbeddedLicense.TryGetKey();
         if (!string.IsNullOrWhiteSpace(embeddedKey))

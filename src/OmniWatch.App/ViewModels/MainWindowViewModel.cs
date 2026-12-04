@@ -11,6 +11,7 @@ using OmniWatch.Core.Models;
 using OmniWatch.Core.Services;
 using OmniWatch.Media;
 using OmniWatch.Protocols.ICatch;
+using OmniWatch.Protocols.Licensing;
 using OmniWatch.Protocols.Tutk;
 
 namespace OmniWatch.App.ViewModels;
@@ -25,9 +26,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private readonly LiveAudioPlaybackEngine _audioEngine = new();
     private readonly EventDatabase _eventDb = new();
     private readonly AiAnalyticsEngine _aiEngine;
+    private readonly CloudLicenseClient _cloudLicenseClient = new();
 
     public EventDatabase EventDatabase => _eventDb;
     public AiAnalyticsEngine AiEngine => _aiEngine;
+    public CloudLicenseClient CloudLicense => _cloudLicenseClient;
+    public string? ConfiguredLicenseApiUrl => _config.LicenseApiUrl;
+    public string? ConfiguredLicenseActivationCode => _config.LicenseActivationCode;
     public bool PreferHardwareDecode => _config.PreferHardwareDecode;
     public string? ConfiguredAiModelsDirectory => _config.AiModelsDirectory;
     public bool WasFullScreenOnLastClose => _config.WasFullScreenOnLastClose;
@@ -179,6 +184,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         IsFfmpegReady = FFmpegBootstrap.TryInitialize(_config.FfmpegDirectory);
         EngineStatusText = FFmpegBootstrap.StatusMessage;
         TutkNativeLibrary.ConfigureLicenseKey(_config.TutkLicenseKey);
+        _cloudLicenseClient.Configure(_config.LicenseApiUrl, _config.LicenseActivationCode);
+        _cloudLicenseClient.LicenseStateChanged += res =>
+            Dispatcher.UIThread.Post(() => ActivityStatusText = res.Message);
 
         _coordinator = new MultiDvrStreamCoordinator(CreateProtocolClient);
         _coordinator.VideoFrameReceived += OnVideoFrameReceived;
@@ -452,6 +460,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (_config.WasFullScreenOnLastClose)
         {
             IsFullScreen = true;
+        }
+
+        // Non-blocking background cloud license check & dynamic TUTK key provisioning (when official API is configured)
+        if (_cloudLicenseClient.IsConfigured)
+        {
+            _ = Task.Run(() => _cloudLicenseClient.FetchAndApplyAsync());
         }
 
         if (!_config.AutoPlayOnStartup || !_config.WasPlayingOnLastClose)
@@ -1181,6 +1195,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         IsFfmpegReady = FFmpegBootstrap.TryInitialize(_config.FfmpegDirectory);
         EngineStatusText = FFmpegBootstrap.StatusMessage;
         TutkNativeLibrary.ConfigureLicenseKey(_config.TutkLicenseKey);
+        _cloudLicenseClient.Configure(_config.LicenseApiUrl, _config.LicenseActivationCode);
+        _cloudLicenseClient.LicenseStateChanged += res =>
+            Dispatcher.UIThread.Post(() => ActivityStatusText = res.Message);
 
         if (IsPlaybackMode && _playbackRequestUnix < 0 && TryParsePickerDateTime(out var dt))
             _playbackRequestUnix = new DateTimeOffset(dt).ToUnixTimeSeconds();
@@ -1630,12 +1647,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         try { _configStore.Save(_config); } catch { }
     }
 
+    public async Task<CloudLicenseFetchResult> SaveAndVerifyCloudLicenseAsync(string? apiUrl, string? activationCode)
+    {
+        _config.LicenseApiUrl = string.IsNullOrWhiteSpace(apiUrl) ? null : apiUrl.Trim();
+        _config.LicenseActivationCode = string.IsNullOrWhiteSpace(activationCode) ? null : activationCode.Trim();
+        SaveConfigSafe();
+
+        _cloudLicenseClient.Configure(_config.LicenseApiUrl, _config.LicenseActivationCode);
+        return await _cloudLicenseClient.FetchAndApplyAsync();
+    }
+
     public async ValueTask DisposeAsync()
     {
         StopPlaybackTransportLoop();
         _config.WasPlayingOnLastClose = IsPlaying;
         _config.WasFullScreenOnLastClose = IsFullScreen;
         SaveConfigSafe();
+        _cloudLicenseClient.Dispose();
         _aiEngine.Dispose();
         _audioEngine.Dispose();
         await _coordinator.DisposeAsync();

@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <!-- Drop-in official TUTK Kalay Windows x64 SDK DLLs (IOTCAPIs.dll, P2PTunnelAPIs.dll, TUTKGlobalAPIs.dll) -->
-    <!-- NOTE: Plaintext tutk.lic is intentionally NOT copied to output; official builds embed the key encrypted at compile time. -->
+    <!-- NOTE: Plaintext tutk.lic is intentionally NOT copied to output; official builds embed secrets encrypted at compile time. -->
     <None Include="Native\win-x64\*.dll"
           Condition="Exists('Native\win-x64')"
           CopyToOutputDirectory="PreserveNewest"
@@ -18,15 +18,21 @@
           Link="%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Compile-time encrypted TUTK License Key generator (runs automatically when -p:TutkLicenseKey, OMNIWATCH_TUTK_LICENSE_KEY, or Native\win-x64\tutk.lic is present) -->
-  <UsingTask TaskName="GenerateEncryptedTutkKeyTask"
+  <!-- Compile-time encrypted secret embedding for:
+       1) Static TUTK License Key (-p:TutkLicenseKey / OMNIWATCH_TUTK_LICENSE_KEY / Native\win-x64\tutk.lic)
+       2) Cloud License API URL & HMAC/AES Secret (-p:LicenseApiUrl / -p:LicenseApiSecret / OMNIWATCH_LICENSE_API_URL / OMNIWATCH_LICENSE_API_SECRET) -->
+  <UsingTask TaskName="GenerateEmbeddedSecretsTask"
              TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
-      <ExplicitKey ParameterType="System.String" />
+      <ExplicitTutkKey ParameterType="System.String" />
       <LicenseFilePath ParameterType="System.String" />
-      <OutputFilePath ParameterType="System.String" Required="true" />
-      <Embedded ParameterType="System.Boolean" Output="true" />
+      <ExplicitApiUrl ParameterType="System.String" />
+      <ExplicitApiSecret ParameterType="System.String" />
+      <TutkOutputFile ParameterType="System.String" Required="true" />
+      <CloudOutputFile ParameterType="System.String" Required="true" />
+      <TutkEmbedded ParameterType="System.Boolean" Output="true" />
+      <CloudEmbedded ParameterType="System.Boolean" Output="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -34,106 +40,124 @@
       <Using Namespace="System.Security.Cryptography" />
       <Using Namespace="System.Text" />
       <Code Type="Fragment" Language="cs"><![CDATA[
-        string key = string.IsNullOrWhiteSpace(ExplicitKey)
-            ? Environment.GetEnvironmentVariable("OMNIWATCH_TUTK_LICENSE_KEY")
-            : ExplicitKey.Trim();
+        Func<string, string, Tuple<byte[], byte[]>> encryptValue = (plainText, domainStr) =>
+        {
+            byte[] plain = Encoding.UTF8.GetBytes(plainText.Trim());
+            byte[] salt = new byte[32];
+            using (var rng = RandomNumberGenerator.Create()) { rng.GetBytes(salt); }
 
-        if (string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(LicenseFilePath) && File.Exists(LicenseFilePath))
+            byte[] domain = Encoding.UTF8.GetBytes(domainStr);
+            byte[] blockInput = new byte[salt.Length + domain.Length + 4];
+            Buffer.BlockCopy(salt, 0, blockInput, 0, salt.Length);
+            Buffer.BlockCopy(domain, 0, blockInput, salt.Length, domain.Length);
+
+            byte[] cipher = new byte[plain.Length];
+            int offset = 0, counter = 0;
+            using (var sha = SHA256.Create())
+            {
+                while (offset < plain.Length)
+                {
+                    blockInput[salt.Length + domain.Length] = (byte)(counter & 0xFF);
+                    blockInput[salt.Length + domain.Length + 1] = (byte)((counter >> 8) & 0xFF);
+                    blockInput[salt.Length + domain.Length + 2] = (byte)((counter >> 16) & 0xFF);
+                    blockInput[salt.Length + domain.Length + 3] = (byte)((counter >> 24) & 0xFF);
+                    byte[] ks = sha.ComputeHash(blockInput);
+                    int take = Math.Min(ks.Length, plain.Length - offset);
+                    for (int i = 0; i < take; i++) cipher[offset + i] = (byte)(plain[offset + i] ^ ks[i]);
+                    offset += take;
+                    counter++;
+                }
+            }
+            return Tuple.Create(salt, cipher);
+        };
+
+        Func<byte[], string> formatBytes = arr =>
+        {
+            if (arr == null || arr.Length == 0) return "null";
+            var sb = new StringBuilder(arr.Length * 4 + 16);
+            sb.Append("new byte[] { ");
+            for (int i = 0; i < arr.Length; i++) { if (i > 0) sb.Append(','); sb.Append(arr[i]); }
+            sb.Append(" }");
+            return sb.ToString();
+        };
+
+        var dir = Path.GetDirectoryName(TutkOutputFile);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        // 1. Static TUTK License Key
+        string tutkKey = string.IsNullOrWhiteSpace(ExplicitTutkKey)
+            ? Environment.GetEnvironmentVariable("OMNIWATCH_TUTK_LICENSE_KEY")
+            : ExplicitTutkKey.Trim();
+        if (string.IsNullOrWhiteSpace(tutkKey) && !string.IsNullOrWhiteSpace(LicenseFilePath) && File.Exists(LicenseFilePath))
         {
             foreach (var raw in File.ReadAllLines(LicenseFilePath, Encoding.UTF8))
             {
                 var line = raw.Trim();
-                if (!string.IsNullOrEmpty(line) && !line.StartsWith("#"))
-                {
-                    key = line;
-                    break;
-                }
+                if (!string.IsNullOrEmpty(line) && !line.StartsWith("#")) { tutkKey = line; break; }
             }
         }
 
-        var dir = Path.GetDirectoryName(OutputFilePath);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-        if (string.IsNullOrWhiteSpace(key))
+        if (string.IsNullOrWhiteSpace(tutkKey))
         {
-            File.WriteAllText(OutputFilePath,
+            File.WriteAllText(TutkOutputFile,
                 "// <auto-generated />\n#nullable enable\nnamespace OmniWatch.Protocols.Tutk;\ninternal static partial class TutkEmbeddedLicense\n{\n    private static partial void GetEncryptedPayload(out byte[]? salt, out byte[]? cipher) { salt = null; cipher = null; }\n}\n",
                 Encoding.UTF8);
-            Embedded = false;
-            return true;
+            TutkEmbedded = false;
         }
-
-        byte[] plain = Encoding.UTF8.GetBytes(key.Trim());
-        byte[] salt = new byte[32];
-        using (var rng = RandomNumberGenerator.Create())
+        else
         {
-            rng.GetBytes(salt);
+            var enc = encryptValue(tutkKey, "OmniWatch.Tutk.Embedded.v1");
+            File.WriteAllText(TutkOutputFile,
+                "// <auto-generated />\n#nullable enable\nnamespace OmniWatch.Protocols.Tutk;\ninternal static partial class TutkEmbeddedLicense\n{\n    private static partial void GetEncryptedPayload(out byte[]? salt, out byte[]? cipher)\n    {\n        salt = " + formatBytes(enc.Item1) + ";\n        cipher = " + formatBytes(enc.Item2) + ";\n    }\n}\n",
+                Encoding.UTF8);
+            TutkEmbedded = true;
         }
 
-        byte[] domain = Encoding.UTF8.GetBytes("OmniWatch.Tutk.Embedded.v1");
-        byte[] blockInput = new byte[salt.Length + domain.Length + 4];
-        Buffer.BlockCopy(salt, 0, blockInput, 0, salt.Length);
-        Buffer.BlockCopy(domain, 0, blockInput, salt.Length, domain.Length);
+        // 2. Cloud License API URL & Shared Secret
+        string apiUrl = string.IsNullOrWhiteSpace(ExplicitApiUrl)
+            ? Environment.GetEnvironmentVariable("OMNIWATCH_LICENSE_API_URL")
+            : ExplicitApiUrl.Trim();
+        string apiSecret = string.IsNullOrWhiteSpace(ExplicitApiSecret)
+            ? Environment.GetEnvironmentVariable("OMNIWATCH_LICENSE_API_SECRET")
+            : ExplicitApiSecret.Trim();
 
-        byte[] cipher = new byte[plain.Length];
-        int offset = 0;
-        int counter = 0;
-        using (var sha = SHA256.Create())
-        {
-            while (offset < plain.Length)
-            {
-                blockInput[salt.Length + domain.Length] = (byte)(counter & 0xFF);
-                blockInput[salt.Length + domain.Length + 1] = (byte)((counter >> 8) & 0xFF);
-                blockInput[salt.Length + domain.Length + 2] = (byte)((counter >> 16) & 0xFF);
-                blockInput[salt.Length + domain.Length + 3] = (byte)((counter >> 24) & 0xFF);
+        var urlEnc = string.IsNullOrWhiteSpace(apiUrl) ? null : encryptValue(apiUrl, "OmniWatch.CloudLic.Url.v1");
+        var secEnc = string.IsNullOrWhiteSpace(apiSecret) ? null : encryptValue(apiSecret, "OmniWatch.CloudLic.Secret.v1");
 
-                byte[] ks = sha.ComputeHash(blockInput);
-                int take = Math.Min(ks.Length, plain.Length - offset);
-                for (int i = 0; i < take; i++)
-                    cipher[offset + i] = (byte)(plain[offset + i] ^ ks[i]);
-                offset += take;
-                counter++;
-            }
-        }
+        File.WriteAllText(CloudOutputFile,
+            "// <auto-generated />\n#nullable enable\nnamespace OmniWatch.Protocols.Licensing;\ninternal static partial class CloudLicenseEmbeddedConfig\n{\n    private static partial void GetEmbeddedValues(out byte[]? urlSalt, out byte[]? urlCipher, out byte[]? secretSalt, out byte[]? secretCipher)\n    {\n        urlSalt = " + (urlEnc == null ? "null" : formatBytes(urlEnc.Item1)) + ";\n        urlCipher = " + (urlEnc == null ? "null" : formatBytes(urlEnc.Item2)) + ";\n        secretSalt = " + (secEnc == null ? "null" : formatBytes(secEnc.Item1)) + ";\n        secretCipher = " + (secEnc == null ? "null" : formatBytes(secEnc.Item2)) + ";\n    }\n}\n",
+            Encoding.UTF8);
 
-        var sb = new StringBuilder();
-        sb.AppendLine("// <auto-generated />");
-        sb.AppendLine("#nullable enable");
-        sb.AppendLine("namespace OmniWatch.Protocols.Tutk;");
-        sb.AppendLine("internal static partial class TutkEmbeddedLicense");
-        sb.AppendLine("{");
-        sb.AppendLine("    private static partial void GetEncryptedPayload(out byte[]? salt, out byte[]? cipher)");
-        sb.AppendLine("    {");
-        sb.Append("        salt = new byte[] { ");
-        for (int i = 0; i < salt.Length; i++) { if (i > 0) sb.Append(','); sb.Append(salt[i]); }
-        sb.AppendLine(" };");
-        sb.Append("        cipher = new byte[] { ");
-        for (int i = 0; i < cipher.Length; i++) { if (i > 0) sb.Append(','); sb.Append(cipher[i]); }
-        sb.AppendLine(" };");
-        sb.AppendLine("    }");
-        sb.AppendLine("}");
-
-        File.WriteAllText(OutputFilePath, sb.ToString(), Encoding.UTF8);
-        Embedded = true;
+        CloudEmbedded = (urlEnc != null && secEnc != null);
       ]]></Code>
     </Task>
   </UsingTask>
 
-  <Target Name="GenerateEmbeddedTutkLicense" BeforeTargets="CoreCompile">
+  <Target Name="GenerateEmbeddedSecrets" BeforeTargets="CoreCompile">
     <PropertyGroup>
       <_TutkEmbeddedKeyFile>$(IntermediateOutputPath)TutkEmbeddedLicense.g.cs</_TutkEmbeddedKeyFile>
+      <_CloudEmbeddedConfigFile>$(IntermediateOutputPath)CloudLicenseEmbeddedConfig.g.cs</_CloudEmbeddedConfigFile>
     </PropertyGroup>
-    <GenerateEncryptedTutkKeyTask ExplicitKey="$(TutkLicenseKey)"
-                                  LicenseFilePath="$(MSBuildProjectDirectory)\Native\win-x64\tutk.lic"
-                                  OutputFilePath="$(_TutkEmbeddedKeyFile)">
-      <Output TaskParameter="Embedded" PropertyName="_TutkKeyWasEmbedded" />
-    </GenerateEncryptedTutkKeyTask>
+    <GenerateEmbeddedSecretsTask ExplicitTutkKey="$(TutkLicenseKey)"
+                                 LicenseFilePath="$(MSBuildProjectDirectory)\Native\win-x64\tutk.lic"
+                                 ExplicitApiUrl="$(LicenseApiUrl)"
+                                 ExplicitApiSecret="$(LicenseApiSecret)"
+                                 TutkOutputFile="$(_TutkEmbeddedKeyFile)"
+                                 CloudOutputFile="$(_CloudEmbeddedConfigFile)">
+      <Output TaskParameter="TutkEmbedded" PropertyName="_TutkKeyWasEmbedded" />
+      <Output TaskParameter="CloudEmbedded" PropertyName="_CloudConfigWasEmbedded" />
+    </GenerateEmbeddedSecretsTask>
     <ItemGroup>
       <Compile Include="$(_TutkEmbeddedKeyFile)" />
+      <Compile Include="$(_CloudEmbeddedConfigFile)" />
       <FileWrites Include="$(_TutkEmbeddedKeyFile)" />
+      <FileWrites Include="$(_CloudEmbeddedConfigFile)" />
     </ItemGroup>
     <Message Condition="'$(_TutkKeyWasEmbedded)' == 'true'"
              Importance="High"
              Text="[OmniWatch.Protocols] Official TUTK License Key encrypted and embedded into assembly (no external .lic needed)." />
+    <Message Condition="'$(_CloudConfigWasEmbedded)' == 'true'"
+             Importance="High"
+             Text="[OmniWatch.Protocols] Official Cloud License API URL &amp; HMAC/AES Secret encrypted and embedded into assembly." />
   </Target>
 </Project>

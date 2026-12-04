@@ -102,6 +102,8 @@ public sealed class OmniWatchConfig
     public SidebarDockPosition SidebarPosition { get; set; } = SidebarDockPosition.Right;
     public string? FfmpegDirectory { get; set; }
     public string? TutkLicenseKey { get; set; }
+    public string? LicenseApiUrl { get; set; }
+    public string? LicenseActivationCode { get; set; }
     public string? SnapshotDirectory { get; set; }
     public string? RecordDirectory { get; set; }
     public string? ActivePresetId { get; set; }

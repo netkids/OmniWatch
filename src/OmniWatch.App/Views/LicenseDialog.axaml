@@ -1,0 +1,85 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OmniWatch.App.Views.LicenseDialog"
+        Title="OmniWatch — 雲端授權管理"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="600"
+        MinWidth="520"
+        SizeToContent="Height"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+
+  <Grid RowDefinitions="*,Auto" Margin="20">
+    <StackPanel Spacing="12">
+      <StackPanel Spacing="3">
+        <TextBlock Text="🔑 雲端授權與 TUTK P2P 金鑰下發管理"
+                   FontSize="{DynamicResource FontSizeLg}"
+                   FontWeight="Bold"
+                   Foreground="#F8FAFC" />
+        <TextBlock Text="透過 HMAC-SHA256 請求簽章與 AES-256-GCM 端對端加密，向官方伺服器動態驗證授權與下發金鑰（不落地明文 .lic）。"
+                   FontSize="{DynamicResource FontSizeSm}"
+                   Foreground="#94A3B8"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- Current Authorization Status Card -->
+      <Border Background="#131C2E"
+              BorderBrush="#24344D"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="12">
+        <StackPanel Spacing="6">
+          <TextBlock x:Name="LicenseStatusHeadline"
+                     Text="目前狀態：標準開源模式"
+                     FontSize="{DynamicResource FontSizeMd}"
+                     FontWeight="Bold"
+                     Foreground="#38BDF8"
+                     TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto,Auto,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="授權方案：" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeSm}" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="0" Grid.Column="2" x:Name="PlanText" Text="-" Foreground="#F1F5F9" FontSize="{DynamicResource FontSizeSm}" Margin="0,0,0,4" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="授權到期：" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeSm}" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="1" Grid.Column="2" x:Name="ExpiresText" Text="-" Foreground="#F1F5F9" FontSize="{DynamicResource FontSizeSm}" Margin="0,0,0,4" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="授權權限：" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeSm}" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="2" Grid.Column="2" x:Name="PermissionsText" Text="-" Foreground="#34D399" FontSize="{DynamicResource FontSizeSm}" Margin="0,0,0,4" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="TUTK 金鑰：" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeSm}" />
+            <TextBlock Grid.Row="3" Grid.Column="2" x:Name="TutkKeyStateText" Text="-" Foreground="#FBBF24" FontSize="{DynamicResource FontSizeSm}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Machine ID & Activation Inputs -->
+      <Grid ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto,Auto">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="本機機器碼" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeMd}" Margin="0,0,0,10" />
+        <Grid Grid.Row="0" Grid.Column="2" ColumnDefinitions="*,8,Auto" Margin="0,0,0,10">
+          <TextBox Grid.Column="0" x:Name="MachineIdBox" IsReadOnly="True" />
+          <Button Grid.Column="2" Content="📋 複製" Classes="tool" Padding="10,4" Click="OnCopyMachineIdClick" />
+        </Grid>
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="授權啟用碼" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeMd}" Margin="0,0,0,10" />
+        <TextBox Grid.Row="1" Grid.Column="2" x:Name="ActivationCodeBox" Watermark="輸入官方核發之授權啟用碼（如 OW-2026-XXXX-XXXX）" Margin="0,0,0,10" />
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="授權 API 位址" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="{DynamicResource FontSizeMd}" />
+        <TextBox Grid.Row="2" Grid.Column="2" x:Name="ApiUrlBox" Watermark="留空即使用編譯內嵌之官方授權伺服器位址" />
+      </Grid>
+
+      <TextBlock x:Name="FeedbackText"
+                 FontSize="{DynamicResource FontSizeSm}"
+                 Foreground="#CBD5E1"
+                 TextWrapping="Wrap"
+                 IsVisible="False" />
+    </StackPanel>
+
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,16,0,0">
+      <Button Grid.Column="0" Content="🗑 清除快取" Classes="tool" Padding="10,5" Click="OnClearCacheClick" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="VerifyBtn" Content="🔄 立即連線驗證" Classes="accent" Padding="12,5" Click="OnVerifyClick" />
+        <Button Content="關閉" Classes="tool" MinWidth="80" HorizontalContentAlignment="Center" Click="OnCloseClick" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

@@ -64,6 +64,7 @@
           <CheckBox IsChecked="{Binding AutoPlayOnStartup}" Content="自動播放" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="下次開啟自動還原上次視牆並播放" />
           <Button Content="📁 錄影夾" ToolTip.Tip="開啟截圖 (Snapshots) 與錄影 (Records) 儲存資料夾" Classes="tool" Padding="8,4" Command="{Binding OpenMediaFolderCommand}" />
           <Button Content="匯入" ToolTip.Tip="從 iWatchDVR.xml 匯入站點清單" Classes="tool" Padding="8,4" Command="{Binding ImportFromIWatchDvrCommand}" />
+          <Button Content="🔑 授權" ToolTip.Tip="管理雲端授權啟用碼、機器碼與官方 TUTK 金鑰下發狀態" Classes="tool" Padding="8,4" Click="OnOpenLicenseDialogClick" />
           <Button Content="▶ 播放" Classes="accent" Padding="10,4" Command="{Binding StartAllCommand}" IsVisible="{Binding !IsPlaying}" />
           <Button Content="■ 停止" Classes="tool" Padding="10,4" Command="{Binding StopAllCommand}" IsVisible="{Binding IsPlaying}" />
           <Button Content="✕ 關閉程式"

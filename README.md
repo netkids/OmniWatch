@@ -96,22 +96,26 @@ src/OmniWatch.Protocols/Native/win-x64/
 └── TUTKGlobalAPIs.dll    # 選配：Kalay 3.x+ 如 SDK 獨立提供 License API 時一併放入
 ```
 
-#### 步驟 2：編譯期加密內嵌官方 TUTK License Key（免交付明文 `.lic` 給終端用戶！）
-為避免將明文 `tutk.lic` 隨安裝包散佈到用戶電腦造成金鑰外流，專案已於 `OmniWatch.Protocols.csproj` 內建 **MSBuild 編譯期加密內嵌機制**（`TutkEmbeddedLicense`）：
-- 每次編譯隨機產生 32-byte Salt 與 SHA-256 密鑰流，將官方金鑰加密成位元組陣列並編入 `OmniWatch.Protocols.dll`（僅生成於 `obj/` 暫存目錄、絕不入版控、二進位檔無明文金鑰、發行資料夾亦**絕不附帶** `tutk.lic`）。
-- 程式執行時於記憶體瞬間還原傳給 `TUTK_SDK_Set_License_Key` 並立即清除緩衝區。
+#### 步驟 2：選擇官方授權金鑰下發方式（皆免交付明文 `.lic` 給終端用戶！）
 
-官方編譯時任選以下其中一種方式注入金鑰（完全免改程式碼）：
-1. **一鍵打包安裝檔（最推薦）**：
-   ```powershell
-   .\scripts\build-and-package.ps1 -Version 1.0.0 -TutkLicenseKey "<官方 TUTK License Key>"
-   ```
-2. **CI/CD 環境變數**：於建置環境設定 `OMNIWATCH_TUTK_LICENSE_KEY="<官方 TUTK License Key>"`，直接執行 `dotnet publish` 或 `build-and-package.ps1` 即自動加密內嵌。
-3. **MSBuild 參數**：
-   ```powershell
-   dotnet publish src/OmniWatch.App/OmniWatch.App.csproj -c Release -r win-x64 --self-contained true -p:TutkLicenseKey="<官方 TUTK License Key>" -o dist/OmniWatch-win-x64
-   ```
-4. **建置機本機檔（僅供編譯器讀取）**：將金鑰放在編譯機的 `src/OmniWatch.Protocols/Native/win-x64/tutk.lic`（已被 `.gitignore` 排除）；建置時僅會讀取並加密編進 DLL，**不會**複製該 `.lic` 檔案到發行目錄。
+OmniWatch 支援兩種高安全官方授權模式，**發行包內皆完全不附帶明文 `tutk.lic`**：
+
+##### 方式 A（最高安全・推薦）：☁️ 雲端 API 動態加密下發（支援停權／綁機／到期／金鑰輪換）
+- 終端安裝檔**完全不含任何 TUTK License Key**；App 啟動或於 **`🔑 授權`** 視窗輸入授權啟用碼後，透過 **HMAC-SHA256 請求簽章 ＋ AES-256-GCM 端對端加密** 向官方伺服器動態取得金鑰（僅存記憶體 + Windows DPAPI 短期離線快取，停權即時失效）。
+- 完整 API 契約、密碼學規格與 **ASP.NET Core / Node.js / Python** 伺服器實作範例，請參閱 **[`docs/CLOUD_LICENSE_API.md`](./docs/CLOUD_LICENSE_API.md)**。
+- 打包指令（將官方 API 位址與加密驗證密鑰編譯期加密內嵌進 DLL）：
+  ```powershell
+  .\scripts\build-and-package.ps1 -Version 1.0.0 `
+    -LicenseApiUrl "https://license.yourcompany.com/api/v1/license/provision" `
+    -LicenseApiSecret "<至少 32 字元隨機驗證密鑰>"
+  ```
+
+##### 方式 B（離線靜態版）：🔒 編譯期加密內嵌靜態 TUTK License Key
+- 每次編譯自動以隨機 32-byte Salt + SHA-256 密鑰流將金鑰加密編入 `OmniWatch.Protocols.dll`（二進位檔無明文金鑰、不產生 `.lic`）：
+  ```powershell
+  .\scripts\build-and-package.ps1 -Version 1.0.0 -TutkLicenseKey "<官方 TUTK License Key>"
+  ```
+- 亦支援 CI/CD 環境變數 `OMNIWATCH_TUTK_LICENSE_KEY` 或 MSBuild 參數 `-p:TutkLicenseKey="..."`。
 
 > 💡 **OEM 韌體客製化備註**：預設連線驗證封包為標準 128-byte `sAuthData`（64B `username` + 64B `password`）；若貴司特定 DVR 韌體採用不同驗證結構長度，只需微調 `TutkNativeLibrary.BuildAuthPayload(...)` 即可。
 

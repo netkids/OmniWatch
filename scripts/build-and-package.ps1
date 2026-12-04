@@ -2,6 +2,8 @@
     [string]$Version = "1.0.0",
     [string]$Configuration = "Release",
     [string]$TutkLicenseKey = "",
+    [string]$LicenseApiUrl = "",
+    [string]$LicenseApiSecret = "",
     [switch]$SkipInstaller,
     [switch]$CreatePortableZip
 )
@@ -40,8 +42,15 @@ $publishArgs = @(
     "-o", $publishDir
 )
 if (-not [string]::IsNullOrWhiteSpace($TutkLicenseKey)) {
-    Write-Host "      [編譯期加密內嵌官方 TUTK License Key — 發行檔不含明文 .lic]" -ForegroundColor Green
+    Write-Host "      [編譯期加密內嵌靜態 TUTK License Key — 發行檔不含明文 .lic]" -ForegroundColor Green
     $publishArgs += "-p:TutkLicenseKey=$TutkLicenseKey"
+}
+if (-not [string]::IsNullOrWhiteSpace($LicenseApiUrl)) {
+    $publishArgs += "-p:LicenseApiUrl=$LicenseApiUrl"
+}
+if (-not [string]::IsNullOrWhiteSpace($LicenseApiSecret)) {
+    Write-Host "      [編譯期加密內嵌雲端授權 API 驗證密鑰 — 動態下發模式]" -ForegroundColor Green
+    $publishArgs += "-p:LicenseApiSecret=$LicenseApiSecret"
 }
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失敗 (結束碼 $LASTEXITCODE)" }

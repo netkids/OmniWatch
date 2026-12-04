@@ -650,6 +650,13 @@ public partial class MainWindow : Window
         win.Show(this);
     }
 
+    private async void OnOpenLicenseDialogClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var dlg = new LicenseDialog(Vm);
+        await dlg.ShowDialog(this);
+    }
+
     private void OnOpenSmartSearchClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
