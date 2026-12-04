@@ -96,31 +96,29 @@ src/OmniWatch.Protocols/Native/win-x64/
 └── TUTKGlobalAPIs.dll    # 選配：Kalay 3.x+ 如 SDK 獨立提供 License API 時一併放入
 ```
 
-#### 步驟 2：提供官方 TUTK License Key（Kalay 3.x+ 適用）
-任選以下其中一種方式注入官方授權金鑰（系統依優先序自動讀取，無需寫死在程式碼中）：
-1. **環境變數（推薦 CI/CD）**：設定 `OMNIWATCH_TUTK_LICENSE_KEY=<官方授權金鑰>`
-2. **隨附授權檔（推薦發行包）**：建立單行純文字檔 `tutk.lic`（內容放金鑰，支援 `#` 註解），放置於 `src/OmniWatch.Protocols/Native/win-x64/tutk.lic`（建置與發行時會自動複製至程式根目錄）
-3. **本機系統／使用者授權檔**：`%ProgramData%\OmniWatch\tutk.lic` 或 `%APPDATA%\OmniWatch\tutk.lic`
-4. **設定檔**：`%APPDATA%\OmniWatch\config.json` 的 `"TutkLicenseKey"` 欄位
+#### 步驟 2：編譯期加密內嵌官方 TUTK License Key（免交付明文 `.lic` 給終端用戶！）
+為避免將明文 `tutk.lic` 隨安裝包散佈到用戶電腦造成金鑰外流，專案已於 `OmniWatch.Protocols.csproj` 內建 **MSBuild 編譯期加密內嵌機制**（`TutkEmbeddedLicense`）：
+- 每次編譯隨機產生 32-byte Salt 與 SHA-256 密鑰流，將官方金鑰加密成位元組陣列並編入 `OmniWatch.Protocols.dll`（僅生成於 `obj/` 暫存目錄、絕不入版控、二進位檔無明文金鑰、發行資料夾亦**絕不附帶** `tutk.lic`）。
+- 程式執行時於記憶體瞬間還原傳給 `TUTK_SDK_Set_License_Key` 並立即清除緩衝區。
+
+官方編譯時任選以下其中一種方式注入金鑰（完全免改程式碼）：
+1. **一鍵打包安裝檔（最推薦）**：
+   ```powershell
+   .\scripts\build-and-package.ps1 -Version 1.0.0 -TutkLicenseKey "<官方 TUTK License Key>"
+   ```
+2. **CI/CD 環境變數**：於建置環境設定 `OMNIWATCH_TUTK_LICENSE_KEY="<官方 TUTK License Key>"`，直接執行 `dotnet publish` 或 `build-and-package.ps1` 即自動加密內嵌。
+3. **MSBuild 參數**：
+   ```powershell
+   dotnet publish src/OmniWatch.App/OmniWatch.App.csproj -c Release -r win-x64 --self-contained true -p:TutkLicenseKey="<官方 TUTK License Key>" -o dist/OmniWatch-win-x64
+   ```
+4. **建置機本機檔（僅供編譯器讀取）**：將金鑰放在編譯機的 `src/OmniWatch.Protocols/Native/win-x64/tutk.lic`（已被 `.gitignore` 排除）；建置時僅會讀取並加密編進 DLL，**不會**複製該 `.lic` 檔案到發行目錄。
 
 > 💡 **OEM 韌體客製化備註**：預設連線驗證封包為標準 128-byte `sAuthData`（64B `username` + 64B `password`）；若貴司特定 DVR 韌體採用不同驗證結構長度，只需微調 `TutkNativeLibrary.BuildAuthPayload(...)` 即可。
 
-#### 步驟 3：直接編譯與發行部署
-```powershell
-# 1. 編譯驗證
-dotnet build OmniWatch.slnx -c Release
-
-# 2. 發行 Windows x64 獨立部署套件（會自動帶入上述 TUTK DLL 與 tutk.lic）
-dotnet publish src/OmniWatch.App/OmniWatch.App.csproj -c Release -r win-x64 --self-contained true -o dist/OmniWatch-win-x64
-
-# 3. 放入 FFmpeg LGPL 與 Apache-2.0 AI 模型
-.\scripts\fetch-ffmpeg-lgpl.ps1 -TargetDir dist/OmniWatch-win-x64/ffmpeg
-.\scripts\fetch-ai-models.ps1   -OutputDir dist/OmniWatch-win-x64/models
-```
-
-#### 交付前發行目錄檢查表（`dist/OmniWatch-win-x64/`）
+#### 步驟 3：交付前發行目錄檢查表（`dist/OmniWatch-win-x64/`）
 - [ ] `OmniWatch.exe`（已內嵌專屬圖示，建議完成企業 Authenticode 程式碼簽章）
-- [ ] `IOTCAPIs.dll`、`P2PTunnelAPIs.dll`（及選配 `TUTKGlobalAPIs.dll`、官方授權 `tutk.lic`）
+- [ ] `IOTCAPIs.dll`、`P2PTunnelAPIs.dll`（及選配 `TUTKGlobalAPIs.dll`）
+- [ ] **確認目錄中不含任何 `*.lic` 明文金鑰檔**（金鑰已加密內嵌於 `OmniWatch.Protocols.dll`）
 - [ ] `ffmpeg/avcodec-62.dll`、`avformat-62.dll`、`avutil-60.dll`、`swscale-9.dll`、`swresample-6.dll`（確認為 **LGPL** build）
 - [ ] `models/yolox_s.onnx`、`en_ppocr_v3_det.onnx`、`en_ppocr_v3_rec.onnx`、`en_dict.txt`（Apache-2.0）
 - [ ] `onnxruntime.dll`（ONNX Runtime DirectML GPU 加速庫）

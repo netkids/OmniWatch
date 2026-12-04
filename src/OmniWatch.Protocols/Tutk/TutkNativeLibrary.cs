@@ -88,13 +88,20 @@ public static class TutkNativeLibrary
     }
 
     /// <summary>
-    /// Resolves the official TUTK License Key from environment variable, license files, or config.
+    /// Resolves the official TUTK License Key using the following precedence:
+    ///   1. OMNIWATCH_TUTK_LICENSE_KEY environment variable (debug / staging override)
+    ///   2. Compile-time encrypted key embedded inside OmniWatch.Protocols.dll (recommended for official releases — no .lic shipped!)
+    ///   3. Optional local developer tutk.lic file or config.json fallback
     /// </summary>
     public static string? ResolveLicenseKey()
     {
         var envKey = Environment.GetEnvironmentVariable(LicenseKeyEnvVar);
         if (!string.IsNullOrWhiteSpace(envKey))
             return envKey.Trim();
+
+        var embeddedKey = TutkEmbeddedLicense.TryGetKey();
+        if (!string.IsNullOrWhiteSpace(embeddedKey))
+            return embeddedKey.Trim();
 
         var candidateFiles = new[]
         {

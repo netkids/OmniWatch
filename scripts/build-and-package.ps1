@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Version = "1.0.0",
     [string]$Configuration = "Release",
+    [string]$TutkLicenseKey = "",
     [switch]$SkipInstaller,
     [switch]$CreatePortableZip
 )
@@ -28,8 +29,25 @@ New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
 
 # 2. Release Build + Self-Contained Publish (win-x64)
 Write-Host "[2/6] 執行 $Configuration 建置與 Windows x64 獨立發行..." -ForegroundColor Yellow
-dotnet publish $appProj -c $Configuration -r win-x64 --self-contained true -p:Version=$Version -p:DebugType=None -p:DebugSymbols=false -o $publishDir
+$publishArgs = @(
+    "publish", $appProj,
+    "-c", $Configuration,
+    "-r", "win-x64",
+    "--self-contained", "true",
+    "-p:Version=$Version",
+    "-p:DebugType=None",
+    "-p:DebugSymbols=false",
+    "-o", $publishDir
+)
+if (-not [string]::IsNullOrWhiteSpace($TutkLicenseKey)) {
+    Write-Host "      [編譯期加密內嵌官方 TUTK License Key — 發行檔不含明文 .lic]" -ForegroundColor Green
+    $publishArgs += "-p:TutkLicenseKey=$TutkLicenseKey"
+}
+& dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失敗 (結束碼 $LASTEXITCODE)" }
+
+# Safety guarantee: never leak any stray plaintext .lic file into the user-facing distribution folder
+Get-ChildItem -Path $publishDir -Filter "*.lic" -ErrorAction SilentlyContinue | Remove-Item -Force
 
 # 3. Bundle FFmpeg 8.1 LGPL Shared DLLs
 $targetFfmpeg = Join-Path $publishDir "ffmpeg"
