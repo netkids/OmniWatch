@@ -78,21 +78,86 @@
 
 ---
 
-## 🔌 私有單埠直連說明（海康 `8000` / 大華 `37777` / 雄邁 `34567`）
+## 🔌 海康（`8000`）／大華（`37777`）／雄邁（`34567`）整合與部署說明
 
-當現場路由器**只開原廠私有埠、未開放 RTSP `554` 或 ONVIF** 時，OmniWatch 支援直接以單一私有埠連線（即時預覽＋遠端時間回放皆支援）：
+**所有私有協定整合程式碼（純 C# 解封裝器、64-bit C-ABI 動態載入器、RTSP／原生埠智慧混合路由器、子碼流回退主碼流、密碼錯誤防鎖帳保護與可攜版路徑解析）皆已預先建置完成！**
 
-| 品牌 | 私有埠 | 需要外部 DLL？ | 啟用方式 |
-| --- | :---: | :---: | --- |
-| **iCatch / 小可取** | `80` / 自訂 | **免 DLL** | 內建純 C# 支援，直接連線 |
-| **雄邁 XMeye / iCSee** | TCP `34567` | **免 DLL** | 內建純 C# `OPMonitor` + `OPPlayBack`，Port 填 `34567` 直接連線 |
-| **海康威視 Hikvision** | TCP `8000` | 免費官方 x64 SDK | 下載海康官方 Windows x64 `HCNetSDK`，將 `lib\*.dll` 與 `lib\HCNetSDKCom\*.dll` 放入下方任一路徑 |
-| **大華 Dahua / IMOU** | TCP `37777` | 免費官方 x64 SDK | 下載大華官方 Windows x64 NetSDK（或 DPSDK），將 `dhnetsdk.dll`（或 `netsdk.dll`）與同層相依 DLL 放入下方任一路徑 |
+當現場路由器**只開原廠私有埠、未開放 RTSP `554` 或 ONVIF** 時，無需改動現場路由器，亦無需修改任何程式碼：
+- **雄邁 XMeye / iCSee（TCP `34567`）**：**100% 純 C# 免任何外部 DLL**，開箱即可直連即時預覽與遠端時間回放。
+- **海康（TCP `8000`）／大華（TCP `37777`）**：基於開源合規原則，公開程式碼與 GitHub Release 發行檔**不含原廠專有 DLL**；只需放入原廠免費下載之 Windows x64 SDK 動態庫即可自動啟用。
 
-### 官方 SDK Drop-In 放置路徑（任選其一，安裝版與單檔可攜版皆自動偵測）
-- **推薦（全版本共用）**：`%APPDATA%\OmniWatch\hikvision\` 與 `%APPDATA%\OmniWatch\dahua\`
-- **執行檔同層（含隨身碟可攜版）**：`OmniWatch.exe` 旁的 `hikvision\` 與 `dahua\`
-- **本機開發建置**：`src\OmniWatch.Protocols\Native\hikvision-win-x64\` 與 `src\OmniWatch.Protocols\Native\dahua-win-x64\`（已在 `.gitignore` 排除，公開發行檔預設不含專有 DLL；若為企業內部打包可於 `build-and-package.ps1` 加上 `-IncludeVendorSdks`）
+### 專案內已預先建置完成的模組
+
+| 模組路徑 | 品牌與職責說明 |
+| --- | --- |
+| `src/OmniWatch.Protocols/Hikvision/HikvisionPsDemuxer.cs` | 純 C# MPEG-PS 解封裝器（支援 H.264 / H.265 與 G.711 / AAC，**無需 `PlayCtrl.dll`**） |
+| `src/OmniWatch.Protocols/Hikvision/HikvisionSdkNative.cs` | 動態載入海康 x64 `HCNetSDK.dll`，啟動前自動呼叫 `NET_DVR_SetSDKInitCfg` 指向 `HCNetSDKCom\` 與 OpenSSL 路徑 |
+| `src/OmniWatch.Protocols/Hikvision/HikvisionSdkStreamClient.cs` | 共用單一 `lUserID`、自動區分模擬／數位通道偏移（`byStartDChan=33`）、支援 `RealPlay_V40` 即時預覽與 `PlayBackByTime_V40` 遠端回放 |
+| `src/OmniWatch.Protocols/Dahua/DahuaDhavDemuxer.cs` | 純 C# 大華 `DHAV` 封裝解封器（支援 H.264 / H.265 與 G.711A/U / AAC / LPCM，**無需 `dhplay.dll`**） |
+| `src/OmniWatch.Protocols/Dahua/DahuaSdkNative.cs` | 64-bit `IntPtr` (`LLONG`) 安全繫結，自動同時辨識 `dhnetsdk.dll`（NetSDK）與 `netsdk.dll`（DPSDK） |
+| `src/OmniWatch.Protocols/Dahua/DahuaSdkStreamClient.cs` | 共用單一 `lLoginID`，支援主／子碼流即時預覽（`CLIENT_RealPlayEx`）與依起訖時間遠端回放（`CLIENT_PlayBackByTimeEx`） |
+| `src/OmniWatch.Protocols/Vendors/XMeyeDvripPlaybackClient.cs` | **免 DLL 純 C#** 雄邁 Sofia DVRIP（TCP `34567`）用戶端：內建 8 碼 MD5 登入、即時串流（`OPMonitor`）與遠端時間回放（`OPPlayBack`） |
+| `MainWindowViewModel.cs`（`HikvisionHybrid` / `DahuaHybrid` / `XMeyeHybrid`） | 智慧混合路由：設定原生埠且 SDK 就緒時優先走原廠原生協定，未裝 SDK 時自動探測 RTSP 並提示設定指南；登入失敗（密碼錯誤／鎖帳）立刻停試防鎖帳 |
+
+---
+
+### 各品牌啟用與部署步驟（免改程式碼）
+
+#### ① 海康威視 Hikvision / 螢石（TCP `8000`）
+1. 從海康開放平台下載免費官方 **Device Network SDK (Windows x64)**（例如 `EN-HCNetSDKV6.1.x_win64`）。
+2. 從解壓後的 `lib\` 複製以下執行期 DLL（`ClientDemoEn.exe`、`*.lib`、`ClientDemoDll\`、`LocalXml.zip` 皆不需複製）：
+```text
+hikvision/
+├── HCNetSDK.dll              # 必要：海康網路 SDK 核心 (x64)
+├── HCCore.dll                # 必要：海康核心元件 (x64)
+├── hpr.dll / hlog.dll / zlib1.dll / NPQos.dll ...（lib\ 根目錄其餘 *.dll）
+├── libcrypto-1_1-x64.dll     # 必要：OpenSSL 1.1 (x64)
+├── libssl-1_1-x64.dll        # 必要：OpenSSL 1.1 (x64)
+└── HCNetSDKCom/              # 必要子資料夾（僅複製 *.dll，不含 *.lib）
+    ├── HCPreview.dll         # 即時預覽元件
+    ├── HCPlayBack.dll        # 遠端回放元件
+    ├── HCCoreDevCfg.dll / AnalyzeData.dll / StreamTransClient.dll ...
+```
+3. 於 OmniWatch 新增端點：協定選 **Hikvision 海康威視**、Port 填 **`8000`**（或現場轉發的原生服務埠）、填寫正確帳號密碼與通道數即可（陸版／國際版皆通用）。
+
+#### ② 大華 Dahua / IMOU（TCP `37777`）
+1. 從大華官網／開發者平台下載免費官方 **Device Network SDK (Windows x64)**（例如 `General_NetSDK_ChnEng_CSharp_Win64_...` 的 `libs\`，或 `General_DPSDK_..._Win64` 的 `dll\`）。
+2. 將該目錄根層的 `*.dll`（純 NetSDK 約 16 個精簡 DLL）複製進 `dahua/`：
+```text
+dahua/
+├── dhnetsdk.dll              # 必要：大華 NetSDK 核心 (x64)；若取自 DPSDK 則為 netsdk.dll（免改名自動辨識）
+├── dhconfigsdk.dll           # 相依元件（DPSDK 為 configsdk.dll）
+├── avnetsdk.dll              # 音視訊網路核心
+├── Infra.dll / StreamConvertor.dll / libeay32.dll / ssleay32.dll ...（同層其餘 *.dll）
+```
+3. 於 OmniWatch 新增端點：協定選 **Dahua 大華 / IMOU**、Port 填 **`37777`**（即使同時填了 RTSP `554`，只要已安裝 SDK 就會優先直連 `37777`，不需清空 `554`）。
+
+#### ③ 雄邁 XMeye / iCSee / 眾多白牌陸機（TCP `34567`）
+- **完全免放任何 DLL！**
+- 於 OmniWatch 新增端點：協定選 **XMeye 雄邁 / iCSee**、Port 填 **`34567`**（若現場無開 RTSP `554` 請將「RTSP 埠」留空，或即使填了 `554` 連不通也會自動切回純 C# `34567`），即可直接看即時畫面與遠端錄影回放。
+
+---
+
+### SDK 動態庫自動偵測順序（安裝版與單檔可攜版皆適用）
+
+啟動連線時依序搜尋以下路徑（**推薦放 `%APPDATA%\OmniWatch\`，未來升級新版 OmniWatch 免重放**）：
+1. 自訂環境變數：`OMNIWATCH_HIKSDK_DIR` ／ `OMNIWATCH_DAHUASDK_DIR`
+2. 執行檔同層目錄：`OmniWatch.exe` 旁的 `hikvision\` ／ `dahua\`（適用於安裝版與單檔 `Portable.exe`）
+3. 隨身碟可攜資料目錄：`Data\hikvision\` ／ `Data\dahua\`（當啟用 `Data\` 或 `portable.txt` 模式時）
+4. 使用者共用設定目錄：`%APPDATA%\OmniWatch\hikvision\` ／ `%APPDATA%\OmniWatch\dahua\`
+5. 開發建置自動複製目錄：`src/OmniWatch.Protocols/Native/hikvision-win-x64/` ／ `dahua-win-x64/`（已列入 `.gitignore` 防誤推）
+
+#### 企業內部自建打包（可選內含原廠 SDK）
+預設公開發行腳本為維持開源合規，會自動排除 `hikvision\` 與 `dahua\` 專有 DLL；若為企業內部自用打包，將兩包 DLL 放入上述 `src/OmniWatch.Protocols/Native/` 後加上 `-IncludeVendorSdks` 即可一併封裝：
+```powershell
+.\scripts\build-and-package.ps1 -Version 1.0.0 -CreatePortableExe -IncludeVendorSdks
+```
+
+### 部署與排錯檢查表
+- [ ] **必須為 Windows 64-bit (`x64`) DLL**：32 位元 (`x86` / `Win32`) DLL 無法載入至 64 位元 .NET 10 行程
+- [ ] **海康 `HCNetSDKCom\` 不可遺漏**：少了 `HCPreview.dll`／`HCPlayBack.dll` 會導致登入成功但無法出畫面
+- [ ] **密碼錯誤防鎖帳保護**：海康回報 `1`（帳密錯）／`153`（帳號遭主機鎖定）、大華回報 `1`/`7`、雄邁回報 `203`/`205` 時，OmniWatch 會立即停止自動重試並顯示明確提示（若先前已遭鎖定，更正密碼後請等待 NVR 30 分鐘自動解鎖或重開主機）
+- [ ] **無公網 IP（純序列號雲端 P2P）備註**：海康螢石雲／Hik-Connect（需開發者 AppKey + AccessToken）與大華 DMSS P2P（需私有 `svrKey`）皆受原廠雲端封閉授權限制；若現場位於 4G／NAT 後方，建議以 Tailscale / ZeroTier / FRP / WireGuard 建立輕量內網通道帶回 `8000` / `37777` / `34567`，即可全品牌統一納入 OmniWatch 監看與 AI 辨識
 
 ---
 
