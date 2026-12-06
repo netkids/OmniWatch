@@ -48,6 +48,14 @@ public static class HikvisionSdkNative
     private delegate bool NetDvrLogoutDelegate(int lUserID);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int NetDvrCreateOpenEzvizUserDelegate(
+        ref NetDvrOpenEzvizUserLoginInfo pLoginInfo,
+        ref NetDvrDeviceInfoV40 pDeviceInfo);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate bool NetDvrDeleteOpenEzvizUserDelegate(int iUserID);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int NetDvrRealPlayV40Delegate(
         int lUserID,
         ref NetDvrPreviewInfo lpPreviewInfo,
@@ -115,6 +123,63 @@ public static class HikvisionSdkNative
         public ushort wStartMirrorChanNo;
         public byte bySupport7;
         public byte byRes2;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    public struct NetDvrDeviceInfoV40
+    {
+        public NetDvrDeviceInfoV30 struDeviceV30;
+        public byte bySupportLock;
+        public byte byRetryLoginTime;
+        public byte byPasswordLevel;
+        public byte byProxyType;
+        public uint dwSurplusLockTime;
+        public byte byCharEncodeType;
+        public byte bySupportDev5;
+        public byte bySupport;
+        public byte byLoginMode;
+        public uint dwOEMCode;
+        public int iResidualValidity;
+        public byte byResidualValidity;
+        public byte bySingleStartDTalkChan;
+        public byte bySingleDTalkChanNums;
+        public byte byPassWordResetLevel;
+        public byte bySupportStreamEncrypt;
+        public byte byMarketType;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 238)]
+        public byte[] byRes2;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    public struct NetDvrOpenEzvizUserLoginInfo
+    {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 129)]
+        public byte[] sEzvizServerAddress;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
+        public byte[] byRes1;
+        public ushort wPort;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 2)]
+        public byte[] byRes2;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
+        public byte[] sUrl;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
+        public byte[] sAccessToken;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] sDeviceID;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] sClientType;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
+        public byte[] sFeatureCode;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] sOsVersion;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] sNetType;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] sSdkVersion;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
+        public byte[] sAppID;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 512)]
+        public byte[] byRes3;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -208,6 +273,8 @@ public static class HikvisionSdkNative
     private static NetDvrGetLastErrorDelegate? _getLastError;
     private static NetDvrLoginV30Delegate? _loginV30;
     private static NetDvrLogoutDelegate? _logout;
+    private static NetDvrCreateOpenEzvizUserDelegate? _createOpenEzvizUser;
+    private static NetDvrDeleteOpenEzvizUserDelegate? _deleteOpenEzvizUser;
     private static NetDvrRealPlayV40Delegate? _realPlayV40;
     private static NetDvrStopRealPlayDelegate? _stopRealPlay;
     private static NetDvrPlayBackByTimeV40Delegate? _playBackByTimeV40;
@@ -254,6 +321,8 @@ public static class HikvisionSdkNative
             _getLastError = Bind<NetDvrGetLastErrorDelegate>("NET_DVR_GetLastError");
             _loginV30 = Bind<NetDvrLoginV30Delegate>("NET_DVR_Login_V30");
             _logout = Bind<NetDvrLogoutDelegate>("NET_DVR_Logout");
+            _createOpenEzvizUser = Bind<NetDvrCreateOpenEzvizUserDelegate>("NET_DVR_CreateOpenEzvizUser");
+            _deleteOpenEzvizUser = Bind<NetDvrDeleteOpenEzvizUserDelegate>("NET_DVR_DeleteOpenEzvizUser");
             _realPlayV40 = Bind<NetDvrRealPlayV40Delegate>("NET_DVR_RealPlay_V40");
             _stopRealPlay = Bind<NetDvrStopRealPlayDelegate>("NET_DVR_StopRealPlay");
             _playBackByTimeV40 = Bind<NetDvrPlayBackByTimeV40Delegate>("NET_DVR_PlayBackByTime_V40");
@@ -300,6 +369,66 @@ public static class HikvisionSdkNative
             if (userId >= 0) _logout?.Invoke(userId);
         }
         catch { }
+    }
+
+    public static bool SupportsOpenEzviz => _createOpenEzvizUser is not null && _deleteOpenEzvizUser is not null;
+
+    public static int CreateOpenEzvizUser(
+        string serverAddress,
+        ushort port,
+        string deviceSerial,
+        string accessToken,
+        string? appId,
+        out NetDvrDeviceInfoV40 info)
+    {
+        info = new NetDvrDeviceInfoV40
+        {
+            struDeviceV30 = new NetDvrDeviceInfoV30 { sSerialNumber = new byte[48] },
+            byRes2 = new byte[238]
+        };
+
+        if (_createOpenEzvizUser is null)
+            return -1;
+
+        var loginInfo = new NetDvrOpenEzvizUserLoginInfo
+        {
+            sEzvizServerAddress = ToFixedAscii(string.IsNullOrWhiteSpace(serverAddress) ? "open.ys7.com" : serverAddress.Trim(), 129),
+            byRes1 = new byte[3],
+            wPort = port > 0 ? port : (ushort)443,
+            byRes2 = new byte[2],
+            sUrl = ToFixedAscii("/api/device/transmission", 64),
+            sAccessToken = ToFixedAscii(accessToken.Trim(), 128),
+            sDeviceID = ToFixedAscii(deviceSerial.Trim().ToUpperInvariant(), 32),
+            sClientType = ToFixedAscii("0", 32),
+            sFeatureCode = ToFixedAscii("12345678901234567890123456789012", 64),
+            sOsVersion = ToFixedAscii("0", 32),
+            sNetType = ToFixedAscii("WIFI", 32),
+            sSdkVersion = ToFixedAscii("v.6.1.9", 32),
+            sAppID = ToFixedAscii(string.IsNullOrWhiteSpace(appId) ? "OmniWatch" : appId.Trim(), 64),
+            byRes3 = new byte[512]
+        };
+
+        return _createOpenEzvizUser(ref loginInfo, ref info);
+    }
+
+    public static void DeleteOpenEzvizUser(int userId)
+    {
+        try
+        {
+            if (userId >= 0) _deleteOpenEzvizUser?.Invoke(userId);
+        }
+        catch { }
+    }
+
+    private static byte[] ToFixedAscii(string value, int size)
+    {
+        var buf = new byte[size];
+        if (!string.IsNullOrEmpty(value))
+        {
+            var src = System.Text.Encoding.ASCII.GetBytes(value);
+            Array.Copy(src, buf, Math.Min(src.Length, size - 1));
+        }
+        return buf;
     }
 
     public static int RealPlayV40(int userId, int channel, uint streamType, RealDataCallBack callback)
@@ -398,6 +527,7 @@ public static class HikvisionSdkNative
         47 => "使用者不存在 (47)",
         152 => "此時間區段查無錄影檔案 (152)",
         153 => "帳號已遭主機鎖定 (153，密碼錯誤過多，請稍候 30 分鐘或重開 NVR)",
+        2189 => "螢石雲／Hik-Connect AccessToken 或安全金鑰無效 (2189)",
         _ => $"HCNetSDK 錯誤碼 {code}"
     };
 

@@ -103,6 +103,29 @@
         </StackPanel>
       </Grid>
 
+      <!-- Optional Hikvision EZVIZ / Hik-Connect Cloud Serial Number Section (shown only for Hikvision) -->
+      <Border x:Name="EzvizPanel"
+              IsVisible="False"
+              Background="#131C2E"
+              BorderBrush="#253652"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="10">
+        <StackPanel Spacing="6">
+          <TextBlock Text="☁️ 選填：海康 9 碼序列號雲端 P2P（螢石雲 / Hik-Connect OpenAPI）"
+                     FontSize="{DynamicResource FontSizeSm}"
+                     FontWeight="SemiBold"
+                     Foreground="#38BDF8" />
+          <TextBox x:Name="EzvizTokenBox"
+                   Watermark="AccessToken（以 9 碼序列號填於「主機 / IP」時使用，留空則走一般 IP/DDNS）"
+                   FontSize="{DynamicResource FontSizeSm}" />
+          <Grid ColumnDefinitions="*,8,*">
+            <TextBox Grid.Column="0" x:Name="EzvizServerBox" Watermark="雲端伺服器（留空預設 open.ys7.com）" FontSize="{DynamicResource FontSizeSm}" />
+            <TextBox Grid.Column="2" x:Name="EzvizAppIdBox" Watermark="開發者 AppID（選填）" FontSize="{DynamicResource FontSizeSm}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
       <CheckBox x:Name="AllowDragCheck" IsChecked="True" Content="此站點快速開啟時允許拖拉調整畫面順序" FontSize="{DynamicResource FontSizeMd}" Foreground="#CBD5E1" Margin="0,2,0,0" />
 
       <TextBlock x:Name="ErrorText" Foreground="#F87171" FontSize="{DynamicResource FontSizeSm}" IsVisible="False" />

@@ -61,6 +61,21 @@ public sealed partial class DvrEndpoint
     /// </summary>
     public string? OnvifServiceUrl { get; set; }
 
+    /// <summary>
+    /// Optional Hikvision EZVIZ / Hik-Connect OpenAPI cloud server (default: open.ys7.com).
+    /// </summary>
+    public string? EzvizServerAddress { get; set; }
+
+    /// <summary>
+    /// Optional Hikvision EZVIZ / Hik-Connect developer AppID / AppKey.
+    /// </summary>
+    public string? EzvizAppId { get; set; }
+
+    /// <summary>
+    /// Optional Hikvision EZVIZ / Hik-Connect OAuth AccessToken for 9-char device serial number cloud P2P login.
+    /// </summary>
+    public string? EzvizAccessToken { get; set; }
+
     public string DisplayLabel =>
         !string.IsNullOrWhiteSpace(Alias) ? Alias :
         !string.IsNullOrWhiteSpace(Name) ? Name :
@@ -71,8 +86,17 @@ public sealed partial class DvrEndpoint
         (Host.StartsWith("tutk://", StringComparison.OrdinalIgnoreCase) ||
          (!Host.Contains('.') && !Host.Contains(':') && TutkUidRegex().IsMatch(Host.Trim())));
 
+    public bool IsHikvisionEzvizSerial =>
+        Protocol == DvrProtocolType.Hikvision &&
+        !string.IsNullOrWhiteSpace(Host) &&
+        (!string.IsNullOrWhiteSpace(EzvizAccessToken) ||
+         (!Host.Contains('.') && !Host.Contains(':') && HikvisionSerialRegex().IsMatch(Host.Trim())));
+
     [GeneratedRegex("^[A-Za-z0-9]{20}$", RegexOptions.Compiled)]
     private static partial Regex TutkUidRegex();
+
+    [GeneratedRegex("^[A-Za-z0-9]{9}$", RegexOptions.Compiled)]
+    private static partial Regex HikvisionSerialRegex();
 }
 
 public readonly record struct ChannelKey(string EndpointId, int ChannelIndex)

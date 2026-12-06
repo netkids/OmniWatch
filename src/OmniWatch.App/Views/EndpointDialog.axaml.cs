@@ -51,6 +51,9 @@ public partial class EndpointDialog : Window
         AllowDragCheck.IsChecked = endpoint.AllowDragReorder;
         RtspMainBox.Text = endpoint.RtspMainUrlTemplate;
         RtspSubBox.Text = endpoint.RtspSubUrlTemplate;
+        EzvizTokenBox.Text = endpoint.EzvizAccessToken;
+        EzvizServerBox.Text = endpoint.EzvizServerAddress;
+        EzvizAppIdBox.Text = endpoint.EzvizAppId;
 
         UpdateProtocolHints(autoFillPort: false);
         _suppressProtocolPortAutoFill = false;
@@ -97,15 +100,19 @@ public partial class EndpointDialog : Window
         HostBox.Watermark = proto switch
         {
             DvrProtocolType.TutkP2p => "輸入 20 碼 TUTK UID（例如 ABCDEFGH123456789012）",
+            DvrProtocolType.Hikvision => "192.168.1.100、DDNS，或 9 碼海康設備序列號（需填下方 AccessToken）",
             DvrProtocolType.HlsHttp => "輸入完整串流網址（例如 https://.../live.m3u8 或 http://.../live.flv）",
             _ => "192.168.1.100 或 DDNS 網域"
         };
+
+        if (EzvizPanel is not null)
+            EzvizPanel.IsVisible = proto == DvrProtocolType.Hikvision;
 
         ProtocolHintText.Text = proto switch
         {
             DvrProtocolType.ICatchHttp => "iCatch / iWatchDVR 原生 HTTP 協定（預設埠 80，完整支援即時與遠端錄影回放）。",
             DvrProtocolType.Onvif => "ONVIF Profile S/G 自動透過 SOAP 探索主／子碼流並支援遠端回放（晶睿/昇銳/馥鴻/廣佑/環名等，預設埠 80，可點右上掃描區網）。",
-            DvrProtocolType.Hikvision => "海康威視：填 8000 埠（且 RTSP 埠留空）自動走 HCNetSDK（免費官方 x64 DLL 放 hikvision\\）；填 RTSP 埠（如 554/1554）則走標準 RTSP，兩者皆支援回放。",
+            DvrProtocolType.Hikvision => "海康威視：填 8000 埠直連 HCNetSDK（免費官方 x64 DLL 放 hikvision\\）；亦可填 9 碼設備序列號＋下方螢石/Hik-Connect AccessToken 走雲端 P2P，或走標準 RTSP，皆支援回放。",
             DvrProtocolType.Dahua => "大華／IMOU：填 37777 埠（或 RTSP 不通時）自動走免費官方 NetSDK（x64 DLL 放 dahua\\）；有開 RTSP 埠則走標準 RTSP，兩者皆支援回放。",
             DvrProtocolType.XMeye => "雄邁／iCSee：100% 純 C# 免任何 SDK DLL！僅填 34567 埠（或 RTSP 不通時）直接走 TCP 34567 DVRIP 即時串流＋遠端回放。",
             DvrProtocolType.Uniview => "宇視 UNV：即時對應 /unicast/c{ch}/s0|s1/live，遠端回放自動使用官方 /c{ch}/b{start}/e{end}/replay/。",
@@ -258,6 +265,15 @@ public partial class EndpointDialog : Window
         _target.AllowDragReorder = AllowDragCheck.IsChecked == true;
         _target.RtspMainUrlTemplate = string.IsNullOrWhiteSpace(RtspMainBox.Text) ? null : RtspMainBox.Text.Trim();
         _target.RtspSubUrlTemplate = string.IsNullOrWhiteSpace(RtspSubBox.Text) ? null : RtspSubBox.Text.Trim();
+        _target.EzvizAccessToken = proto == DvrProtocolType.Hikvision && !string.IsNullOrWhiteSpace(EzvizTokenBox.Text)
+            ? EzvizTokenBox.Text.Trim()
+            : null;
+        _target.EzvizServerAddress = proto == DvrProtocolType.Hikvision && !string.IsNullOrWhiteSpace(EzvizServerBox.Text)
+            ? EzvizServerBox.Text.Trim()
+            : null;
+        _target.EzvizAppId = proto == DvrProtocolType.Hikvision && !string.IsNullOrWhiteSpace(EzvizAppIdBox.Text)
+            ? EzvizAppIdBox.Text.Trim()
+            : null;
 
         Result = _target;
         Close();

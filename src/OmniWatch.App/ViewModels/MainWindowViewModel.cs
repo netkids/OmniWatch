@@ -576,6 +576,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             long playbackStartUnix = -1,
             long playbackEndUnix = -1)
         {
+            if (endpoint.IsHikvisionEzvizSerial)
+            {
+                if (!HikvisionSdkNative.EnsureInitialized(out var ezErr))
+                    throw new NotSupportedException(ezErr);
+
+                await _sdkClient.StreamAsync(
+                    endpoint, channelIndices, audioChannelIndices, quality,
+                    onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                    playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+                return;
+            }
+
             bool hasSdkPort =
                 endpoint.Port is > 0 and not (80 or 443 or 554) &&
                 string.IsNullOrWhiteSpace(endpoint.RtspMainUrlTemplate);

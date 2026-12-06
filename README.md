@@ -166,7 +166,7 @@ dahua/
 
 | 品牌 | 序列號格式 | 原廠序列號連線架構 | 需向原廠申請之授權／檔案 | OmniWatch 程式碼擴充接點 |
 | --- | :---: | --- | --- | --- |
-| **海康威視 Hikvision** | 9 碼英數 | **方式 1**：螢石雲／Hik-Connect OpenAPI（`NET_DVR_CreateOpenEzvizUser`）<br>**方式 2**：ISUP 5.0 設備主動註冊（自架中繼） | 螢石開放平台（陸版 `open.ys7.com`）或 Hik-Connect OpenAPI 之 `AppKey` / `AppSecret`、雲端 OAuth `AccessToken` 與設備 6 碼驗證碼；或官方 `HCISUP` x64 SDK | 於 `HikvisionSdkNative.cs` 綁定 `NET_DVR_CreateOpenEzvizUser`（`NET_DVR_OPEN_EZVIZ_USER_LOGIN_INFO.sDeviceID`），取得 `lUserID` 後直接複用 `HikvisionSdkStreamClient` 與 `HikvisionPsDemuxer` |
+| **海康威視 Hikvision** | 9 碼英數 | **✅ 程式已預建完成**：螢石雲／Hik-Connect OpenAPI（`NET_DVR_CreateOpenEzvizUser`）；亦支援企業自架 ISUP 5.0 | 螢石開放平台（陸版 `open.ys7.com`）或 Hik-Connect OpenAPI 之開發者 `AccessToken`（選填 `AppID` 與雲端伺服器）＋ 免費官方 x64 `HCNetSDK.dll` | **免改程式碼**：已內建 `HikvisionSdkNative.CreateOpenEzvizUser`、`EndpointDialog` 雲端欄位與 9 碼序列號自動分流（亦支援環境變數 `OMNIWATCH_EZVIZ_ACCESS_TOKEN`） |
 | **大華 Dahua / IMOU** | 15 碼英數<br>（如 `8H05232RAJ08C2A`） | **方式 1**：大華 P2P 代理轉發（`P2PDll.dll` → `127.0.0.1:<port>` ＋ `EM_LOGIN_SPEC_CAP_P2P = 19`）<br>**方式 2**：NetSDK 主動註冊（`AutoRegister`） | 向大華技術支援簽約取得商用 **P2P SDK**（含 `P2PDll.dll` / `proxyclientc.h` 標頭檔與雲端中繼 `svrAddress` / `svrPort` / `svrKey`）；主動註冊則直接內建於純 NetSDK | 參照 `TutkTunnelSessionPool.cs` 封裝 `P2PDll` 本機轉發埠，並於 `DahuaSdkNative.cs` 登入模式傳入 `EM_LOGIN_SPEC_CAP_P2P (19)`，其餘串流與回放 100% 複用 `DahuaSdkStreamClient` 與 `DahuaDhavDemuxer` |
 | **雄邁 XMeye / iCSee** | 16 碼英數 | 雄邁開放平台雲端 P2P（`NetSdk` 雲登入） | 向雄邁開放平台申請商用 `UUID`、`AppKey`、`AppSecret`、`MoveCard` 與 Windows x64 雲端 SDK DLL | 取得雲端轉發 Session 後可串接既有 `XMeyeDvripPlaybackClient.cs` 媒體解析器 |
 

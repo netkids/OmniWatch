@@ -28,32 +28,82 @@ public sealed class HikvisionSdkStreamClient : IDvrStreamClient
             throw new InvalidOperationException(initErr);
 
         ushort sdkPort = ResolveSdkPort(endpoint);
+        bool useEzvizCloud = endpoint.IsHikvisionEzvizSerial;
         var modeTag = playbackStartUnix > 0 ? "回放" : "即時";
-
-        onStatus?.Invoke(new StreamStatusUpdate(
-            endpoint.Id, quality, StreamConnectionState.Connecting,
-            $"海康 SDK 登入中 {endpoint.Host}:{sdkPort}..."));
 
         // Login once per device and share the lUserID across all active channels on this endpoint
         int userId = -1;
         HikvisionSdkNative.NetDvrDeviceInfoV30 devInfo = default;
-        await Task.Run(() =>
-        {
-            userId = HikvisionSdkNative.LoginV30(
-                endpoint.Host,
-                sdkPort,
-                string.IsNullOrWhiteSpace(endpoint.Username) ? "admin" : endpoint.Username,
-                endpoint.Password ?? string.Empty,
-                out devInfo);
-        }, cancellationToken).ConfigureAwait(false);
 
-        if (userId < 0)
+        if (useEzvizCloud)
         {
-            var errCode = HikvisionSdkNative.GetLastError();
-            var msg = $"海康 8000 埠登入失敗 ({endpoint.Host}:{sdkPort})：{HikvisionSdkNative.FormatError(errCode)}";
-            if (errCode is 1 or 47 or 153)
-                throw new UnauthorizedAccessException(msg);
-            throw new IOException(msg);
+            if (!HikvisionSdkNative.SupportsOpenEzviz)
+                throw new NotSupportedException("目前載入的 HCNetSDK.dll 未匯出 NET_DVR_CreateOpenEzvizUser，請改用海康官方 V6.1+ Windows x64 SDK。");
+
+            var token = !string.IsNullOrWhiteSpace(endpoint.EzvizAccessToken)
+                ? endpoint.EzvizAccessToken.Trim()
+                : Environment.GetEnvironmentVariable("OMNIWATCH_EZVIZ_ACCESS_TOKEN")?.Trim();
+
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                throw new NotSupportedException(
+                    $"偵測到海康 9 碼序列號 ({endpoint.Host.Trim()})，請於端點設定的「螢石 / Hik-Connect AccessToken」欄位（或環境變數 OMNIWATCH_EZVIZ_ACCESS_TOKEN）填入官方雲端授權 Token。");
+            }
+
+            var cloudServer = string.IsNullOrWhiteSpace(endpoint.EzvizServerAddress)
+                ? "open.ys7.com"
+                : endpoint.EzvizServerAddress.Trim();
+            ushort cloudPort = endpoint.Port is 443 or 80 ? (ushort)endpoint.Port : (ushort)443;
+
+            onStatus?.Invoke(new StreamStatusUpdate(
+                endpoint.Id, quality, StreamConnectionState.Connecting,
+                $"海康雲端序列號登入中 {endpoint.Host.Trim()} @ {cloudServer}:{cloudPort}..."));
+
+            await Task.Run(() =>
+            {
+                userId = HikvisionSdkNative.CreateOpenEzvizUser(
+                    cloudServer,
+                    cloudPort,
+                    endpoint.Host,
+                    token,
+                    endpoint.EzvizAppId,
+                    out var infoV40);
+                devInfo = infoV40.struDeviceV30;
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (userId < 0)
+            {
+                var errCode = HikvisionSdkNative.GetLastError();
+                var msg = $"海康螢石雲／Hik-Connect 序列號登入失敗 ({endpoint.Host.Trim()} @ {cloudServer})：{HikvisionSdkNative.FormatError(errCode)}";
+                if (errCode is 1 or 47 or 153 or 2189)
+                    throw new UnauthorizedAccessException(msg);
+                throw new IOException(msg);
+            }
+        }
+        else
+        {
+            onStatus?.Invoke(new StreamStatusUpdate(
+                endpoint.Id, quality, StreamConnectionState.Connecting,
+                $"海康 SDK 登入中 {endpoint.Host}:{sdkPort}..."));
+
+            await Task.Run(() =>
+            {
+                userId = HikvisionSdkNative.LoginV30(
+                    endpoint.Host,
+                    sdkPort,
+                    string.IsNullOrWhiteSpace(endpoint.Username) ? "admin" : endpoint.Username,
+                    endpoint.Password ?? string.Empty,
+                    out devInfo);
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (userId < 0)
+            {
+                var errCode = HikvisionSdkNative.GetLastError();
+                var msg = $"海康 8000 埠登入失敗 ({endpoint.Host}:{sdkPort})：{HikvisionSdkNative.FormatError(errCode)}";
+                if (errCode is 1 or 47 or 153)
+                    throw new UnauthorizedAccessException(msg);
+                throw new IOException(msg);
+            }
         }
 
         var audioSet = audioChannelIndices.Count > 0 ? new HashSet<int>(audioChannelIndices) : null;
@@ -134,9 +184,10 @@ public sealed class HikvisionSdkStreamClient : IDvrStreamClient
                 throw new IOException($"海康 8000 埠{modeTag}串流開啟失敗：{HikvisionSdkNative.FormatError(errCode)}");
             }
 
+            var connTag = useEzvizCloud ? "雲端序列號" : $"SDK ({sdkPort})";
             onStatus?.Invoke(new StreamStatusUpdate(
                 endpoint.Id, quality, StreamConnectionState.Streaming,
-                $"海康 SDK (8000) {modeTag}串流中 {endpoint.DisplayLabel} ({activeHandles.Count} 路)"));
+                $"海康 {connTag} {modeTag}串流中 {endpoint.DisplayLabel} ({activeHandles.Count} 路)"));
 
             // Keep stream & callback delegates alive until cancelled
             try
@@ -160,7 +211,10 @@ public sealed class HikvisionSdkStreamClient : IDvrStreamClient
                 GC.KeepAlive(item.Callback);
             }
 
-            HikvisionSdkNative.Logout(userId);
+            if (useEzvizCloud)
+                HikvisionSdkNative.DeleteOpenEzvizUser(userId);
+            else
+                HikvisionSdkNative.Logout(userId);
         }
     }
 
