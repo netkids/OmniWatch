@@ -87,8 +87,18 @@ public static class VendorStreamUrlResolver
                 }
 
             case DvrProtocolType.Uniview:
+                if (playbackStartUnix > 0)
                 {
-                    // Standard Uniview (UNV) RTSP URL (s0 main, s1 sub)
+                    // Official Uniview (UNV) RTSP replay format using Unix epoch seconds:
+                    // rtsp://user:pass@host:554/c{ch}/b{startUnix}/e{endUnix}/replay/
+                    long endUnix = playbackEndUnix > playbackStartUnix
+                        ? playbackEndUnix
+                        : playbackStartUnix + 7200;
+                    return $"rtsp://{auth}{ep.Host}:{rtspPort}/c{ch1}/b{playbackStartUnix}/e{endUnix}/replay/";
+                }
+                else
+                {
+                    // Standard Uniview (UNV) live RTSP URL (s0 main, s1 sub)
                     var streamIdx = quality == StreamQualityProfile.MainStream ? 0 : 1;
                     return $"rtsp://{auth}{ep.Host}:{rtspPort}/unicast/c{ch1}/s{streamIdx}/live";
                 }

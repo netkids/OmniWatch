@@ -66,8 +66,8 @@
           <ComboBoxItem Tag="Onvif" Content="ONVIF 標準協定 (Profile S/G · 自動主子碼流 ＋ 遠端回放)" />
           <ComboBoxItem Tag="Hikvision" Content="Hikvision 海康威視 / 螢石 (ISAPI + RTSP · 支援回放)" />
           <ComboBoxItem Tag="Dahua" Content="Dahua 大華 / IMOU (CGI + RTSP · 支援回放)" />
-          <ComboBoxItem Tag="XMeye" Content="XMeye 雄邁 / iCSee (Sofia RTSP)" />
-          <ComboBoxItem Tag="Uniview" Content="Uniview 宇視 UNV (RTSP)" />
+          <ComboBoxItem Tag="XMeye" Content="XMeye 雄邁 / iCSee (RTSP ＋ DVRIP 34567 · 支援回放)" />
+          <ComboBoxItem Tag="Uniview" Content="Uniview 宇視 UNV (RTSP · 支援回放)" />
           <ComboBoxItem Tag="Rtsp" Content="標準 RTSP (TCP · 支援 15 品牌範本快選)" />
           <ComboBoxItem Tag="HlsHttp" Content="HLS (.m3u8) / HTTP-FLV 網路公開串流" />
           <ComboBoxItem Tag="TutkP2p" Content="TUTK Kalay P2P (20 碼裝置 UID)" />

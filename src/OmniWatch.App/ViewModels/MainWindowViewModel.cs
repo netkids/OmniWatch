@@ -468,8 +468,41 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         DvrProtocolType.ICatchHttp => new ICatchHttpStreamClient(),
         DvrProtocolType.TutkP2p => new TutkP2pTunnelStreamClient(),
+        DvrProtocolType.XMeye => new XMeyeHybridStreamClient(),
         _ => new RtspFFmpegStreamClient(VendorStreamUrlResolver.ResolveUrlAsync)
     };
+
+    /// <summary>
+    /// Routes XMeye / iCSee live streams via RTSP (port 554) and remote recording playback via native DVRIP (TCP 34567).
+    /// </summary>
+    private sealed class XMeyeHybridStreamClient : IDvrStreamClient
+    {
+        private readonly RtspFFmpegStreamClient _liveClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
+        private readonly XMeyeDvripPlaybackClient _playbackClient = new();
+
+        public Task StreamAsync(
+            DvrEndpoint endpoint,
+            IReadOnlyCollection<int> channelIndices,
+            IReadOnlyCollection<int> audioChannelIndices,
+            StreamQualityProfile quality,
+            Action<EncodedVideoFrame> onVideoFrame,
+            Action<EncodedAudioFrame>? onAudioFrame,
+            Action<StreamStatusUpdate>? onStatus,
+            CancellationToken cancellationToken,
+            long playbackStartUnix = -1,
+            long playbackEndUnix = -1)
+        {
+            return playbackStartUnix > 0
+                ? _playbackClient.StreamAsync(endpoint, channelIndices, audioChannelIndices, quality, onVideoFrame, onAudioFrame, onStatus, cancellationToken, playbackStartUnix, playbackEndUnix)
+                : _liveClient.StreamAsync(endpoint, channelIndices, audioChannelIndices, quality, onVideoFrame, onAudioFrame, onStatus, cancellationToken, playbackStartUnix, playbackEndUnix);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _liveClient.DisposeAsync();
+            await _playbackClient.DisposeAsync();
+        }
+    }
 
     public async Task InitializeStartupPlaybackAsync()
     {

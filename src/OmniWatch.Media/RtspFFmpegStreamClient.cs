@@ -54,10 +54,41 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
                     ? await _urlResolver(endpoint, ch, quality, playbackStartUnix, playbackEndUnix, cancellationToken).ConfigureAwait(false)
                     : BuildDefaultRtspUrl(endpoint, ch, quality);
 
-                RunChannelStream(
-                    endpoint, ch, quality, url, includeAudio,
-                    onVideoFrame, onAudioFrame, onStatus,
-                    playbackStartUnix, playbackEndUnix, cancellationToken);
+                var emittedVideo = false;
+                void TrackedVideoCallback(EncodedVideoFrame frame)
+                {
+                    emittedVideo = true;
+                    onVideoFrame(frame);
+                }
+
+                try
+                {
+                    RunChannelStream(
+                        endpoint, ch, quality, url, includeAudio,
+                        TrackedVideoCallback, onAudioFrame, onStatus,
+                        playbackStartUnix, playbackEndUnix, cancellationToken);
+                }
+                catch when (!cancellationToken.IsCancellationRequested &&
+                            !emittedVideo &&
+                            playbackStartUnix > 0 &&
+                            quality == StreamQualityProfile.SubStream &&
+                            _urlResolver is not null)
+                {
+                    // Many Hikvision / Dahua NVRs only record MainStream by default (no sub-stream recording track).
+                    // Automatically fall back to MainStream playback URL while keeping reported Quality aligned with the slot.
+                    var mainUrl = await _urlResolver(endpoint, ch, StreamQualityProfile.MainStream, playbackStartUnix, playbackEndUnix, cancellationToken).ConfigureAwait(false);
+                    if (string.Equals(mainUrl, url, StringComparison.Ordinal))
+                        throw;
+
+                    onStatus?.Invoke(new StreamStatusUpdate(
+                        endpoint.Id, quality, StreamConnectionState.Connecting,
+                        $"{endpoint.DisplayLabel} CH{ch + 1:D2} 無子碼流錄影，自動改為主碼流回放..."));
+
+                    RunChannelStream(
+                        endpoint, ch, quality, mainUrl, includeAudio,
+                        onVideoFrame, onAudioFrame, onStatus,
+                        playbackStartUnix, playbackEndUnix, cancellationToken);
+                }
             }, cancellationToken)
         ).ToArray();
 

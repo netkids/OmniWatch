@@ -52,7 +52,7 @@ public sealed unsafe class AudioPacketDecoder : IDisposable
             AudioCodecType.HisiliconImaAdpcm => DecodeHisiliconAdpcmDvi4(frame.Payload),
             AudioCodecType.Lpcm => DecodeLpcm(frame.Payload),
             AudioCodecType.Aac => DecodeAacToPcm16(frame.Payload, ref sampleRate),
-            AudioCodecType.G711Alaw => DecodeG711Alaw(frame.Payload),
+            AudioCodecType.G711Alaw => DecodeG711Alaw(StripOptionalHisiliconHeader(frame.Payload)),
             AudioCodecType.G711Ulaw => DecodeG711Ulaw(frame.Payload),
             _ => DecodeG711Alaw(StripOptionalHisiliconHeader(frame.Payload))
         };
