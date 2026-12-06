@@ -73,10 +73,13 @@ public sealed class AiAnalyticsEngine : IDisposable
     public AiAnalyticsEngine(EventDatabase database, string? thumbnailRootDirectory = null)
     {
         _database = database;
-        ThumbnailRootDirectory = thumbnailRootDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "OmniWatch",
-            "EventThumbs");
+        var portableDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        ThumbnailRootDirectory = thumbnailRootDirectory ?? (!string.IsNullOrWhiteSpace(portableDataDir)
+            ? Path.Combine(portableDataDir, "EventThumbs")
+            : Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "OmniWatch",
+                "EventThumbs"));
 
         _queue = Channel.CreateBounded<FrameAnalysisRequest>(new BoundedChannelOptions(16)
         {
@@ -149,12 +152,18 @@ public sealed class AiAnalyticsEngine : IDisposable
         if (!string.IsNullOrWhiteSpace(configuredDir) && Directory.Exists(configuredDir))
             return configuredDir;
 
-        var candidates = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, "models"),
-            Path.Combine(Environment.CurrentDirectory, "models"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "models")
-        };
+        var candidates = new List<string>();
+        var envDir = Environment.GetEnvironmentVariable("OMNIWATCH_MODELS_DIR");
+        if (!string.IsNullOrWhiteSpace(envDir))
+            candidates.Add(envDir.Trim());
+
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrWhiteSpace(exeDir))
+            candidates.Add(Path.Combine(exeDir, "models"));
+
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "models"));
+        candidates.Add(Path.Combine(Environment.CurrentDirectory, "models"));
+        candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "models"));
 
         foreach (var c in candidates)
         {

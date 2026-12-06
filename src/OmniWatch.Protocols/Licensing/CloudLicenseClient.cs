@@ -41,9 +41,12 @@ public sealed class CloudLicenseClient : IDisposable
 
     public CloudLicenseClient(string? customCacheDirectory = null)
     {
-        var dir = customCacheDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "OmniWatch");
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        var dir = customCacheDirectory
+            ?? (!string.IsNullOrWhiteSpace(envDataDir) ? envDataDir.Trim() : null)
+            ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "OmniWatch");
         Directory.CreateDirectory(dir);
         _cacheFilePath = Path.Combine(dir, "cloud-license.bin");
 

@@ -133,12 +133,16 @@ public static class TutkNativeLibrary
         if (!string.IsNullOrWhiteSpace(embeddedKey))
             return embeddedKey.Trim();
 
-        var candidateFiles = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, "tutk.lic"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OmniWatch", "tutk.lic"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "tutk.lic")
-        };
+        var candidateFiles = new List<string>();
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrWhiteSpace(exeDir))
+            candidateFiles.Add(Path.Combine(exeDir, "tutk.lic"));
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+            candidateFiles.Add(Path.Combine(envDataDir.Trim(), "tutk.lic"));
+        candidateFiles.Add(Path.Combine(AppContext.BaseDirectory, "tutk.lic"));
+        candidateFiles.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OmniWatch", "tutk.lic"));
+        candidateFiles.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "tutk.lic"));
 
         foreach (var file in candidateFiles)
         {
@@ -359,13 +363,22 @@ public static class TutkNativeLibrary
 
     private static bool TryLoadFromSearchPaths(string dllName, out IntPtr handle)
     {
-        var searchPaths = new[]
+        var searchPaths = new List<string>();
+        var envTutkDir = Environment.GetEnvironmentVariable("OMNIWATCH_TUTK_DIR");
+        if (!string.IsNullOrWhiteSpace(envTutkDir))
+            searchPaths.Add(Path.Combine(envTutkDir.Trim(), dllName));
+
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrWhiteSpace(exeDir))
         {
-            Path.Combine(AppContext.BaseDirectory, dllName),
-            Path.Combine(AppContext.BaseDirectory, "Native", "win-x64", dllName),
-            Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", dllName),
-            dllName
-        };
+            searchPaths.Add(Path.Combine(exeDir, dllName));
+            searchPaths.Add(Path.Combine(exeDir, "tutk", dllName));
+        }
+
+        searchPaths.Add(Path.Combine(AppContext.BaseDirectory, dllName));
+        searchPaths.Add(Path.Combine(AppContext.BaseDirectory, "Native", "win-x64", dllName));
+        searchPaths.Add(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", dllName));
+        searchPaths.Add(dllName);
 
         foreach (var path in searchPaths)
         {

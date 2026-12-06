@@ -17,9 +17,12 @@ public sealed class EventDatabase
 
     public EventDatabase(string? customDirectory = null)
     {
-        var dir = customDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "OmniWatch");
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        var dir = customDirectory
+            ?? (!string.IsNullOrWhiteSpace(envDataDir) ? envDataDir.Trim() : null)
+            ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "OmniWatch");
         Directory.CreateDirectory(dir);
         DatabasePath = Path.Combine(dir, "events.db");
         _connectionString = new SqliteConnectionStringBuilder

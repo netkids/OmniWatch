@@ -17,9 +17,12 @@ public sealed class AppConfigStore
 
     public AppConfigStore(string? customDirectory = null)
     {
-        ConfigDirectory = customDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "OmniWatch");
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        ConfigDirectory = customDirectory
+            ?? (!string.IsNullOrWhiteSpace(envDataDir) ? envDataDir.Trim() : null)
+            ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "OmniWatch");
         ConfigFilePath = Path.Combine(ConfigDirectory, "config.json");
     }
 

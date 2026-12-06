@@ -49,21 +49,29 @@
 
 ---
 
-## 📦 一鍵編譯與製作 Windows 安裝程式（Setup.exe）
+## 📦 一鍵編譯與製作 Windows 安裝程式（Setup.exe）與單檔免安裝版（Portable.exe）
 
-專案內建完整自動化發佈與安裝精靈腳本（[`scripts/build-and-package.ps1`](./scripts/build-and-package.ps1) + [`installer/OmniWatch.iss`](./installer/OmniWatch.iss)），需安裝免費的 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`）：
+專案內建完整自動化發佈、單檔可攜封裝與安裝精靈腳本（[`scripts/build-and-package.ps1`](./scripts/build-and-package.ps1) + [`installer/OmniWatch.iss`](./installer/OmniWatch.iss)），安裝精靈需免費的 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`）：
 
 ```powershell
-# 一鍵執行 Release 編譯 + 獨立發行 + 打包 FFmpeg LGPL / AI 模型 + 產出 Windows 安裝檔
+# 一鍵執行 Release 編譯 + 獨立發行 + 打包 FFmpeg LGPL / AI 模型 + 產出 Windows 安裝檔 (Setup.exe)
 .\scripts\build-and-package.ps1 -Version 1.0.0
 
-# 如需同時產出免安裝可攜版 ZIP
+# 同時產出「Windows 安裝檔 (Setup.exe)」與「單檔免安裝可攜版 (Portable.exe)」
+.\scripts\build-and-package.ps1 -Version 1.0.0 -CreatePortableExe
+
+# 僅產出單檔免安裝可攜版 (Portable.exe，免安裝 Inno Setup)
+.\scripts\build-and-package.ps1 -Version 1.0.0 -PortableOnly
+
+# 如需同時產出免安裝資料夾壓縮包 ZIP
 .\scripts\build-and-package.ps1 -Version 1.0.0 -CreatePortableZip
 ```
 
 完成後於 `dist/` 目錄產出：
 - `dist/OmniWatch-Setup-1.0.0-win-x64.exe`：正式繁體中文／英文 Windows 64 位元安裝精靈（含專屬圖示、授權同意頁、桌面與開始功能表捷徑、完整解除安裝）
-- `dist/OmniWatch-win-x64/`：完整可執行獨立發佈目錄（若官方已於 `src/OmniWatch.Protocols/Native/win-x64/` 放入 TUTK DLL 與 `tutk.lic`，會自動一併封裝進安裝程式）
+- `dist/OmniWatch-Portable-1.0.0-win-x64.exe`：**真正單一顆免安裝可攜執行檔**（內含 .NET 10 + DirectML AI 引擎 + FFmpeg 8.1 LGPL 動態庫 + Apache-2.0 模型；首次啟動自動解壓至 `%LOCALAPPDATA%\OmniWatch\portable-runtime\<hash>\` 並符合 LGPL 動態連結規範，第二次起零解壓秒開）
+  - **隨身碟全可攜資料模式**：只要在 `OmniWatch-Portable-1.0.0-win-x64.exe` 同層建立 `Data\` 資料夾（或空白檔 `portable.txt`），設定檔 `config.json`、AI 事件庫 `events.db`、事件縮圖與雲端授權快取皆會直接存於同層 `Data\`，隨插即用不留痕跡！
+- `dist/OmniWatch-win-x64/`：完整可執行獨立發佈目錄（若官方已於 `src/OmniWatch.Protocols/Native/win-x64/` 放入 TUTK DLL，會自動一併封裝進安裝程式與可攜執行檔）
 
 ---
 
