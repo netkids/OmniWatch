@@ -148,6 +148,7 @@ public sealed class MultiDvrStreamCoordinator : IAsyncDisposable
         var qualLabel = quality == StreamQualityProfile.MainStream ? "主碼流" : "子碼流";
 
         var backoffMs = 1000;
+        var stoppedByFatalError = false;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -187,6 +188,15 @@ public sealed class MultiDvrStreamCoordinator : IAsyncDisposable
             }
             catch (NotSupportedException ex)
             {
+                stoppedByFatalError = true;
+                StatusChanged?.Invoke(new StreamStatusUpdate(
+                    endpoint.Id, quality, StreamConnectionState.Error, ex.Message));
+                break;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                // Stop immediately on wrong password / locked account to avoid triggering NVR brute-force lockout
+                stoppedByFatalError = true;
                 StatusChanged?.Invoke(new StreamStatusUpdate(
                     endpoint.Id, quality, StreamConnectionState.Error, ex.Message));
                 break;
@@ -210,7 +220,7 @@ public sealed class MultiDvrStreamCoordinator : IAsyncDisposable
             }
         }
 
-        if (!isPlayback || ct.IsCancellationRequested)
+        if (!stoppedByFatalError && (!isPlayback || ct.IsCancellationRequested))
         {
             StatusChanged?.Invoke(new StreamStatusUpdate(
                 endpoint.Id, quality, StreamConnectionState.Disconnected, "已停止"));

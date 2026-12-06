@@ -25,7 +25,7 @@
 | 專案 | 職責說明 |
 | --- | --- |
 | `src/OmniWatch.Core` | 端點模型（`DvrEndpoint`）、視牆設定（`OmniWatchConfig`）、串流抽象介面（`IDvrStreamClient`）、多端點協調器（`MultiDvrStreamCoordinator`） |
-| `src/OmniWatch.Protocols` | 多品牌協定層：iCatch / 小可取 HTTP CGI（含回放）、ONVIF Profile S/G（UDP 3702 區網探索、SOAP 主子碼流與 Profile G 遠端回放，相容晶睿/昇銳/馥鴻/廣佑/環名）、海康威視 ISAPI/RTSP（含回放）、大華 CGI/RTSP（含回放）、雄邁 XMeye（RTSP ＋ DVRIP 34567 遠端回放）、宇視 UNV（RTSP 含回放）、HLS/HTTP-FLV、與官方 TUTK P2P 擴充層 |
+| `src/OmniWatch.Protocols` | 多品牌協定層與 5 協定區網雷達探索（ONVIF 3702 / 海康 SADP 37020 / 大華 DHIP 37810 / 雄邁 34569 / SSDP UPnP）：支援 iCatch / 小可取 HTTP CGI（含回放）、ONVIF Profile S/G（主子碼流與遠端回放，相容晶睿/昇銳/馥鴻/廣佑/環名）、海康威視（RTSP ＋ 8000 埠 HCNetSDK Drop-In，含回放）、大華（RTSP ＋ 37777 埠 NetSDK Drop-In，含回放）、雄邁 XMeye（純 C# 免 DLL TCP 34567 即時串流＋遠端回放，並支援 RTSP）、宇視 UNV（RTSP 含回放）、HLS/HTTP-FLV、與官方 TUTK P2P 擴充層 |
 | `src/OmniWatch.Media` | FFmpeg 8.1 LGPL 動態載入、D3D11VA 硬體解碼、語音降噪 DSP、即時音訊播放、雙軌 MP4 錄影與 10 秒預錄緩衝器 |
 | `src/OmniWatch.AI` | ONNX Runtime DirectML 推論（YOLOX-S + PP-OCRv3）、台灣車牌解析與排行、4 點 Homography 影像清晰化、遠端回放掃描、SQLite 事件庫與去重引擎 |
 | `src/OmniWatch.App` | Avalonia 11.3 桌面 UI（主視牆、遠端回放列、智慧搜尋視窗、區域清晰化鑑識視窗） |

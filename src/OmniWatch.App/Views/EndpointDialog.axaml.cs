@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using OmniWatch.Core.Models;
-using OmniWatch.Protocols.Onvif;
+using OmniWatch.Protocols.Discovery;
 
 namespace OmniWatch.App.Views;
 
@@ -11,7 +11,7 @@ public partial class EndpointDialog : Window
     private readonly bool _isNewEndpoint;
     private bool _suppressProtocolPortAutoFill = true;
     private string? _discoveredOnvifServiceUrl;
-    private List<DiscoveredOnvifDevice> _discoveredDevices = [];
+    private List<DiscoveredLanDevice> _discoveredDevices = [];
 
     public DvrEndpoint? Result { get; private set; }
 
@@ -105,9 +105,9 @@ public partial class EndpointDialog : Window
         {
             DvrProtocolType.ICatchHttp => "iCatch / iWatchDVR 原生 HTTP 協定（預設埠 80，完整支援即時與遠端錄影回放）。",
             DvrProtocolType.Onvif => "ONVIF Profile S/G 自動透過 SOAP 探索主／子碼流並支援遠端回放（晶睿/昇銳/馥鴻/廣佑/環名等，預設埠 80，可點右上掃描區網）。",
-            DvrProtocolType.Hikvision => "海康威視／螢石標準格式（預設 RTSP 埠 554，自動對應 /Streaming/Channels/{ch}01 與遠端回放 /Streaming/tracks/）。",
-            DvrProtocolType.Dahua => "大華／IMOU 標準格式（預設 RTSP 埠 554，自動對應 /cam/realmonitor 與遠端回放 /cam/playback）。",
-            DvrProtocolType.XMeye => "雄邁／iCSee：即時走 RTSP (預設 554)，遠端錄影回放自動切換 TCP 34567 DVRIP（若自訂媒體埠請填於 Port 欄）。",
+            DvrProtocolType.Hikvision => "海康威視：填 8000 埠（且 RTSP 埠留空）自動走 HCNetSDK（免費官方 x64 DLL 放 hikvision\\）；填 RTSP 埠（如 554/1554）則走標準 RTSP，兩者皆支援回放。",
+            DvrProtocolType.Dahua => "大華／IMOU：填 37777 埠（或 RTSP 不通時）自動走免費官方 NetSDK（x64 DLL 放 dahua\\）；有開 RTSP 埠則走標準 RTSP，兩者皆支援回放。",
+            DvrProtocolType.XMeye => "雄邁／iCSee：100% 純 C# 免任何 SDK DLL！僅填 34567 埠（或 RTSP 不通時）直接走 TCP 34567 DVRIP 即時串流＋遠端回放。",
             DvrProtocolType.Uniview => "宇視 UNV：即時對應 /unicast/c{ch}/s0|s1/live，遠端回放自動使用官方 /c{ch}/b{start}/e{end}/replay/。",
             DvrProtocolType.Rtsp => "通用 RTSP (TCP) 串流；可由上方「品牌範本」一鍵帶入，或自訂 {user}/{pass}/{host}/{port}/{ch} 模板。",
             DvrProtocolType.HlsHttp => "直接播放 HLS (.m3u8) 或 HTTP-FLV 網路公開串流（支援交通路況監視器、雲端轉發串流，留空帳密即可）。",
@@ -140,18 +140,18 @@ public partial class EndpointDialog : Window
         DiscoveryPanel.IsVisible = true;
         DiscoveredDevicesBox.IsVisible = false;
         DiscoveredDevicesBox.Items.Clear();
-        DiscoveryStatusText.Text = "正在發送 WS-Discovery (UDP 3702) 掃描區網 ONVIF 設備（約 2 秒）...";
+        DiscoveryStatusText.Text = "正在同步掃描區網設備（ONVIF / 海康 SADP / 大華 DHIP / 雄邁 34569 / UPnP，約 2 秒）...";
 
         try
         {
-            _discoveredDevices = await OnvifDiscoveryService.DiscoverAsync(timeoutMs: 2200);
+            _discoveredDevices = await LanDeviceScannerService.ScanAllAsync(timeoutMs: 2400);
             if (_discoveredDevices.Count == 0)
             {
-                DiscoveryStatusText.Text = "未在區網偵測到開啟 ONVIF 的設備（請確認設備與本機位於同一網段並已啟用 ONVIF）。";
+                DiscoveryStatusText.Text = "未在區網偵測到支援探索協定的監控設備（請確認與本機位於同網段，或手動輸入 IP）。";
                 return;
             }
 
-            DiscoveryStatusText.Text = $"✅ 已偵測到 {_discoveredDevices.Count} 台 ONVIF 設備，請由下方下拉選單點選帶入：";
+            DiscoveryStatusText.Text = $"✅ 已偵測到 {_discoveredDevices.Count} 台區網監控設備，點選下方即可自動辨識協定與帶入設定：";
             foreach (var dev in _discoveredDevices)
             {
                 DiscoveredDevicesBox.Items.Add(new ComboBoxItem
@@ -175,19 +175,24 @@ public partial class EndpointDialog : Window
 
     private void OnDiscoveredDeviceSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (DiscoveredDevicesBox.SelectedItem is not ComboBoxItem { Tag: DiscoveredOnvifDevice dev })
+        if (DiscoveredDevicesBox.SelectedItem is not ComboBoxItem { Tag: DiscoveredLanDevice dev })
             return;
 
         _suppressProtocolPortAutoFill = true;
-        SelectProtocol(DvrProtocolType.Onvif);
+        SelectProtocol(dev.Protocol);
         _suppressProtocolPortAutoFill = false;
 
-        if (string.IsNullOrWhiteSpace(NameBox.Text))
+        if (string.IsNullOrWhiteSpace(NameBox.Text) || _isNewEndpoint)
             NameBox.Text = dev.Name;
         HostBox.Text = dev.Host;
         PortBox.Text = dev.Port.ToString();
-        _discoveredOnvifServiceUrl = dev.ServiceUrl;
-        ChannelCountBox.Value = 1;
+        RtspPortBox.Text = dev.RtspPort?.ToString() ?? string.Empty;
+        _discoveredOnvifServiceUrl = dev.OnvifServiceUrl;
+        if (dev.SuggestedChannels is >= 1 and <= 36)
+            ChannelCountBox.Value = dev.SuggestedChannels.Value;
+        else if (dev.Protocol == DvrProtocolType.Onvif)
+            ChannelCountBox.Value = 1;
+
         UpdateProtocolHints(autoFillPort: false);
     }
 

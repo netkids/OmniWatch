@@ -10,6 +10,8 @@ using OmniWatch.Core.Abstractions;
 using OmniWatch.Core.Models;
 using OmniWatch.Core.Services;
 using OmniWatch.Media;
+using OmniWatch.Protocols.Dahua;
+using OmniWatch.Protocols.Hikvision;
 using OmniWatch.Protocols.ICatch;
 using OmniWatch.Protocols.Licensing;
 using OmniWatch.Protocols.Onvif;
@@ -468,19 +470,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         DvrProtocolType.ICatchHttp => new ICatchHttpStreamClient(),
         DvrProtocolType.TutkP2p => new TutkP2pTunnelStreamClient(),
+        DvrProtocolType.Hikvision => new HikvisionHybridStreamClient(),
+        DvrProtocolType.Dahua => new DahuaHybridStreamClient(),
         DvrProtocolType.XMeye => new XMeyeHybridStreamClient(),
         _ => new RtspFFmpegStreamClient(VendorStreamUrlResolver.ResolveUrlAsync)
     };
 
     /// <summary>
-    /// Routes XMeye / iCSee live streams via RTSP (port 554) and remote recording playback via native DVRIP (TCP 34567).
+    /// Smart Dahua client: uses official NetSDK (port 37777) when configured with SDK port and no RTSP port,
+    /// OR automatically falls back to port 37777 if RTSP port (e.g. 554) is unreachable while port 37777 is configured.
     /// </summary>
-    private sealed class XMeyeHybridStreamClient : IDvrStreamClient
+    private sealed class DahuaHybridStreamClient : IDvrStreamClient
     {
-        private readonly RtspFFmpegStreamClient _liveClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
-        private readonly XMeyeDvripPlaybackClient _playbackClient = new();
+        private readonly DahuaSdkStreamClient _sdkClient = new();
+        private readonly RtspFFmpegStreamClient _rtspClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
 
-        public Task StreamAsync(
+        public async Task StreamAsync(
             DvrEndpoint endpoint,
             IReadOnlyCollection<int> channelIndices,
             IReadOnlyCollection<int> audioChannelIndices,
@@ -492,15 +497,219 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             long playbackStartUnix = -1,
             long playbackEndUnix = -1)
         {
-            return playbackStartUnix > 0
-                ? _playbackClient.StreamAsync(endpoint, channelIndices, audioChannelIndices, quality, onVideoFrame, onAudioFrame, onStatus, cancellationToken, playbackStartUnix, playbackEndUnix)
-                : _liveClient.StreamAsync(endpoint, channelIndices, audioChannelIndices, quality, onVideoFrame, onAudioFrame, onStatus, cancellationToken, playbackStartUnix, playbackEndUnix);
+            bool hasSdkPort =
+                endpoint.Port is > 0 and not (80 or 443 or 554) &&
+                string.IsNullOrWhiteSpace(endpoint.RtspMainUrlTemplate);
+
+            if (hasSdkPort)
+            {
+                if (DahuaSdkNative.EnsureInitialized(out var sdkErr))
+                {
+                    try
+                    {
+                        await _sdkClient.StreamAsync(
+                            endpoint, channelIndices, audioChannelIndices, quality,
+                            onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                            playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+                        return;
+                    }
+                    catch (Exception ex) when (ex is not UnauthorizedAccessException && !cancellationToken.IsCancellationRequested && endpoint.RtspPort.HasValue)
+                    {
+                        // Native SDK failed while an explicit RTSP port exists -> fall back to RTSP
+                    }
+                }
+                else
+                {
+                    var rtspPort = endpoint.RtspPort ?? 554;
+                    if (!await IsTcpPortReachableAsync(endpoint.Host, rtspPort, cancellationToken).ConfigureAwait(false))
+                        throw new InvalidOperationException(sdkErr);
+                }
+            }
+
+            await _rtspClient.StreamAsync(
+                endpoint, channelIndices, audioChannelIndices, quality,
+                onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+        }
+
+        private static async Task<bool> IsTcpPortReachableAsync(string host, int port, CancellationToken ct)
+        {
+            try
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+                await tcp.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+                return tcp.Connected;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _sdkClient.DisposeAsync();
+            await _rtspClient.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Smart Hikvision client: automatically uses official HCNetSDK (port 8000) when endpoint is configured
+    /// with an SDK port (e.g. 8000) and HCNetSDK.dll is installed; uses standard RTSP/ISAPI otherwise.
+    /// </summary>
+    private sealed class HikvisionHybridStreamClient : IDvrStreamClient
+    {
+        private readonly HikvisionSdkStreamClient _sdkClient = new();
+        private readonly RtspFFmpegStreamClient _rtspClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
+
+        public async Task StreamAsync(
+            DvrEndpoint endpoint,
+            IReadOnlyCollection<int> channelIndices,
+            IReadOnlyCollection<int> audioChannelIndices,
+            StreamQualityProfile quality,
+            Action<EncodedVideoFrame> onVideoFrame,
+            Action<EncodedAudioFrame>? onAudioFrame,
+            Action<StreamStatusUpdate>? onStatus,
+            CancellationToken cancellationToken,
+            long playbackStartUnix = -1,
+            long playbackEndUnix = -1)
+        {
+            bool hasSdkPort =
+                endpoint.Port is > 0 and not (80 or 443 or 554) &&
+                string.IsNullOrWhiteSpace(endpoint.RtspMainUrlTemplate);
+
+            if (hasSdkPort)
+            {
+                if (HikvisionSdkNative.EnsureInitialized(out var sdkErr))
+                {
+                    try
+                    {
+                        await _sdkClient.StreamAsync(
+                            endpoint, channelIndices, audioChannelIndices, quality,
+                            onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                            playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+                        return;
+                    }
+                    catch (Exception ex) when (ex is not UnauthorizedAccessException && !cancellationToken.IsCancellationRequested && endpoint.RtspPort.HasValue)
+                    {
+                        // Native SDK failed while an explicit RTSP port exists -> fall back to RTSP
+                    }
+                }
+                else
+                {
+                    var rtspPort = endpoint.RtspPort ?? 554;
+                    if (!await IsTcpPortReachableAsync(endpoint.Host, rtspPort, cancellationToken).ConfigureAwait(false))
+                        throw new InvalidOperationException(sdkErr);
+                }
+            }
+
+            await _rtspClient.StreamAsync(
+                endpoint, channelIndices, audioChannelIndices, quality,
+                onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+        }
+
+        private static async Task<bool> IsTcpPortReachableAsync(string host, int port, CancellationToken ct)
+        {
+            try
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+                await tcp.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+                return tcp.Connected;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _sdkClient.DisposeAsync();
+            await _rtspClient.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Routes XMeye / iCSee playback via pure-C# native DVRIP (TCP 34567), and for live streams automatically uses
+    /// pure-C# TCP 34567 (OPMonitor, zero SDK DLL required) when Port=34567 is configured or RTSP 554 is unreachable.
+    /// </summary>
+    private sealed class XMeyeHybridStreamClient : IDvrStreamClient
+    {
+        private readonly RtspFFmpegStreamClient _liveClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
+        private readonly XMeyeDvripPlaybackClient _dvripClient = new();
+
+        public async Task StreamAsync(
+            DvrEndpoint endpoint,
+            IReadOnlyCollection<int> channelIndices,
+            IReadOnlyCollection<int> audioChannelIndices,
+            StreamQualityProfile quality,
+            Action<EncodedVideoFrame> onVideoFrame,
+            Action<EncodedAudioFrame>? onAudioFrame,
+            Action<StreamStatusUpdate>? onStatus,
+            CancellationToken cancellationToken,
+            long playbackStartUnix = -1,
+            long playbackEndUnix = -1)
+        {
+            // Remote recording playback always uses pure-C# TCP 34567 DVRIP
+            if (playbackStartUnix > 0)
+            {
+                await _dvripClient.StreamAsync(
+                    endpoint, channelIndices, audioChannelIndices, quality,
+                    onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                    playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+                return;
+            }
+
+            bool hasDvripPort =
+                endpoint.Port is > 0 and not (80 or 443 or 554) &&
+                string.IsNullOrWhiteSpace(endpoint.RtspMainUrlTemplate);
+
+            // Pure-C# TCP 34567 live view whenever user sets DVRIP port (e.g. 34567) without explicit RTSP port,
+            // or when explicit RTSP port is unreachable.
+            if (hasDvripPort)
+            {
+                if (!endpoint.RtspPort.HasValue ||
+                    !await IsTcpPortReachableAsync(endpoint.Host, endpoint.RtspPort.Value, cancellationToken).ConfigureAwait(false))
+                {
+                    await _dvripClient.StreamAsync(
+                        endpoint, channelIndices, audioChannelIndices, quality,
+                        onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                        playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            await _liveClient.StreamAsync(
+                endpoint, channelIndices, audioChannelIndices, quality,
+                onVideoFrame, onAudioFrame, onStatus, cancellationToken,
+                playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
+        }
+
+        private static async Task<bool> IsTcpPortReachableAsync(string host, int port, CancellationToken ct)
+        {
+            try
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+                await tcp.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+                return tcp.Connected;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public async ValueTask DisposeAsync()
         {
             await _liveClient.DisposeAsync();
-            await _playbackClient.DisposeAsync();
+            await _dvripClient.DisposeAsync();
         }
     }
 
@@ -2128,5 +2337,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             await slot.DisposeAsync();
         TutkTunnelSessionPool.ShutdownAll();
         TutkNativeLibrary.Shutdown();
+        HikvisionSdkNative.Shutdown();
+        DahuaSdkNative.Shutdown();
     }
 }

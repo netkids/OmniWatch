@@ -10,16 +10,19 @@ using OmniWatch.Core.Models;
 namespace OmniWatch.Protocols.Vendors;
 
 /// <summary>
-/// Pure-C# XMeye / Xiongmai / iCSee DVRIP (Sofia TCP 34567) remote recording playback client.
-/// Authenticates via Sofia 8-char MD5 password hash, opens paired Control + Media TCP sockets,
-/// executes OPPlayBack (Claim + Start ByTime), and demuxes 00 00 01 FC/FD (H.264/H.265) and
-/// 00 00 01 FA (G.711 A-law) media frames directly into OmniWatch decode &amp; AI pipelines.
+/// Pure-C# XMeye / Xiongmai / iCSee DVRIP (Sofia TCP 34567) live &amp; remote recording playback client.
+/// Requires ZERO third-party SDK DLLs: authenticates via Sofia 8-char MD5 password hash, opens paired
+/// Control + Media TCP sockets, executes OPMonitor (live) or OPPlayBack (ByTime), and demuxes
+/// 00 00 01 FC/FD (H.264/H.265) and 00 00 01 FA (G.711 A-law) media frames directly into OmniWatch.
 /// </summary>
 public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
 {
     private const int DefaultDvripPort = 34567;
     private const ushort MsgLoginReq2 = 1000;
     private const ushort MsgKeepAliveReq = 1006;
+    private const ushort MsgMonitorReq = 1410;
+    private const ushort MsgMonitorData = 1412;
+    private const ushort MsgMonitorClaim = 1413;
     private const ushort MsgPlayReq = 1420;
     private const ushort MsgPlayClaim = 1424;
     private const ushort MsgPlayData = 1426;
@@ -77,12 +80,13 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
                 TrackedVideoCallback, onAudioFrame, onStatus,
                 playbackStartUnix, playbackEndUnix, ct).ConfigureAwait(false);
         }
-        catch when (!ct.IsCancellationRequested && !emittedVideo && slotQuality == StreamQualityProfile.SubStream)
+        catch (Exception ex) when (ex is not UnauthorizedAccessException && !ct.IsCancellationRequested && !emittedVideo && slotQuality == StreamQualityProfile.SubStream)
         {
-            // Fallback to MainStream (StreamType=0) if the XMeye device does not record SubStream archives
+            var modeTag = playbackStartUnix > 0 ? "錄影回放" : "即時串流";
+            // Fallback to MainStream (StreamType=0 / "Main") if the XMeye device does not provide SubStream
             onStatus?.Invoke(new StreamStatusUpdate(
                 endpoint.Id, slotQuality, StreamConnectionState.Connecting,
-                $"{endpoint.DisplayLabel} CH{channelIndex + 1:D2} 無輔碼流錄影，自動改為主碼流回放..."));
+                $"{endpoint.DisplayLabel} CH{channelIndex + 1:D2} 無輔碼流，自動改為主碼流{modeTag}..."));
 
             await RunChannelPlaybackAsync(
                 endpoint, channelIndex, includeAudio,
@@ -106,9 +110,11 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
         CancellationToken ct)
     {
         int dvripPort = ResolveDvripPort(endpoint);
+        bool isPlayback = playbackStartUnix > 0;
+        var modeTag = isPlayback ? "回放" : "即時";
         var startLocal = DateTimeOffset.FromUnixTimeSeconds(
-            playbackStartUnix > 0 ? playbackStartUnix : DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds()).LocalDateTime;
-        var endLocal = playbackEndUnix > playbackStartUnix && playbackStartUnix > 0
+            isPlayback ? playbackStartUnix : DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds()).LocalDateTime;
+        var endLocal = playbackEndUnix > playbackStartUnix && isPlayback
             ? DateTimeOffset.FromUnixTimeSeconds(playbackEndUnix).LocalDateTime
             : startLocal.AddHours(2);
 
@@ -120,7 +126,7 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
 
         onStatus?.Invoke(new StreamStatusUpdate(
             endpoint.Id, quality, StreamConnectionState.Connecting,
-            $"XMeye DVRIP 回放連線中 {endpoint.Host}:{dvripPort} CH{channelIndex + 1:D2}..."));
+            $"XMeye DVRIP ({dvripPort}) {modeTag}連線中 {endpoint.Host}:{dvripPort} CH{channelIndex + 1:D2}..."));
 
         using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
@@ -147,22 +153,41 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
         var loginResp = await ReadDvripPacketAsync(controlStream, ct).ConfigureAwait(false);
         var (sessionId, sessionHex, retCode) = ParseLoginResponse(loginResp.Payload, loginResp.SessionId);
         if (retCode != 100 && sessionId == 0)
-            throw new IOException($"XMeye DVRIP 登入失敗 (Ret={retCode})，請確認帳號密碼與 TCP {dvripPort} 連接埠");
+        {
+            var errMsg = retCode switch
+            {
+                203 => $"XMeye DVRIP ({dvripPort}) 帳號或密碼錯誤 (Ret=203)",
+                205 => $"XMeye DVRIP ({dvripPort}) 帳號已被主機鎖定 (Ret=205)",
+                206 => $"XMeye DVRIP ({dvripPort}) 使用者不存在或被拒 (Ret=206)",
+                _ => $"XMeye DVRIP 登入失敗 (Ret={retCode})，請確認帳號密碼與 TCP {dvripPort} 連接埠"
+            };
+            if (retCode is 203 or 205 or 206)
+                throw new UnauthorizedAccessException(errMsg);
+            throw new IOException(errMsg);
+        }
 
-        // 2. Claim media stream on data socket (MsgId 1424)
-        var claimPayload = BuildPlaybackJson("Claim", startStr, endStr, channelIndex, requestStreamType, sessionHex);
-        await SendDvripPacketAsync(dataStream, sessionId, 0, MsgPlayClaim, claimPayload, ct).ConfigureAwait(false);
+        // 2. Claim media stream on data socket (MsgId 1413 for live OPMonitor, 1424 for OPPlayBack)
+        ushort claimMsgId = isPlayback ? MsgPlayClaim : MsgMonitorClaim;
+        ushort reqMsgId = isPlayback ? MsgPlayReq : MsgMonitorReq;
+        ushort dataMsgId = isPlayback ? MsgPlayData : MsgMonitorData;
+
+        var claimPayload = isPlayback
+            ? BuildPlaybackJson("Claim", startStr, endStr, channelIndex, requestStreamType, sessionHex)
+            : BuildMonitorJson("Claim", channelIndex, requestStreamType, sessionHex);
+        await SendDvripPacketAsync(dataStream, sessionId, 0, claimMsgId, claimPayload, ct).ConfigureAwait(false);
         _ = await ReadDvripPacketAsync(dataStream, ct).ConfigureAwait(false);
 
-        // 3. Start playback on control socket (MsgId 1420)
-        var startPayload = BuildPlaybackJson("Start", startStr, endStr, channelIndex, requestStreamType, sessionHex);
-        await SendDvripPacketAsync(controlStream, sessionId, seq++, MsgPlayReq, startPayload, ct).ConfigureAwait(false);
+        // 3. Start stream on control socket (MsgId 1410 for live OPMonitor, 1420 for OPPlayBack)
+        var startPayload = isPlayback
+            ? BuildPlaybackJson("Start", startStr, endStr, channelIndex, requestStreamType, sessionHex)
+            : BuildMonitorJson("Start", channelIndex, requestStreamType, sessionHex);
+        await SendDvripPacketAsync(controlStream, sessionId, seq++, reqMsgId, startPayload, ct).ConfigureAwait(false);
 
         onStatus?.Invoke(new StreamStatusUpdate(
             endpoint.Id, quality, StreamConnectionState.Streaming,
-            $"XMeye 回放串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));
+            $"XMeye ({dvripPort}) {modeTag}串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));
 
-        // Background keep-alive so DVR doesn't drop idle control socket during long playback
+        // Background keep-alive so DVR doesn't drop idle control socket during long live/playback
         using var keepAliveCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var keepAliveTask = Task.Run(async () =>
         {
@@ -190,7 +215,7 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
                 if (pkt.Payload.Length == 0)
                     continue;
 
-                if (pkt.MessageId == MsgPlayData)
+                if (pkt.MessageId == dataMsgId || pkt.MessageId == MsgMonitorData || pkt.MessageId == MsgPlayData)
                 {
                     parser.Feed(pkt.Payload);
                 }
@@ -201,9 +226,11 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
             keepAliveCts.Cancel();
             try
             {
-                var stopPayload = BuildPlaybackJson("Stop", startStr, endStr, channelIndex, requestStreamType, sessionHex);
+                var stopPayload = isPlayback
+                    ? BuildPlaybackJson("Stop", startStr, endStr, channelIndex, requestStreamType, sessionHex)
+                    : BuildMonitorJson("Stop", channelIndex, requestStreamType, sessionHex);
                 using var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
-                await SendDvripPacketAsync(controlStream, sessionId, seq++, MsgPlayReq, stopPayload, stopCts.Token).ConfigureAwait(false);
+                await SendDvripPacketAsync(controlStream, sessionId, seq++, reqMsgId, stopPayload, stopCts.Token).ConfigureAwait(false);
             }
             catch
             {
@@ -232,6 +259,26 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
             chars[i] = SofiaAlphabet[idx];
         }
         return new string(chars);
+    }
+
+    private static string BuildMonitorJson(string action, int channelIndex, int streamType, string sessionHex)
+    {
+        return JsonSerializer.Serialize(new
+        {
+            Name = "OPMonitor",
+            OPMonitor = new
+            {
+                Action = action,
+                Parameter = new
+                {
+                    Channel = channelIndex,
+                    CombinMode = "NONE",
+                    StreamType = streamType == 0 ? "Main" : "Extra1",
+                    TransMode = "TCP"
+                }
+            },
+            SessionID = sessionHex
+        });
     }
 
     private static string BuildPlaybackJson(
@@ -406,7 +453,7 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
                 {
                     if (offset + 16 > total) break;
                     byte codecByte = _buf[offset + 4];
-                    _lastCodec = codecByte == 3 ? VideoCodecType.H265 : VideoCodecType.H264;
+                    _lastCodec = (codecByte & 0x0F) == 3 ? VideoCodecType.H265 : VideoCodecType.H264;
                     _lastFps = Math.Clamp((int)_buf[offset + 5], 1, 60);
                     _lastWidth = _buf[offset + 6] * 8;
                     _lastHeight = _buf[offset + 7] * 8;

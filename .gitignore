@@ -10,3 +10,5 @@ obj/
 dist/
 *.lic
 src/OmniWatch.Protocols/Native/win-x64/*.dll
+src/OmniWatch.Protocols/Native/hikvision-win-x64/
+src/OmniWatch.Protocols/Native/dahua-win-x64/

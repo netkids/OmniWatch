@@ -175,6 +175,18 @@ internal static class PortableAssetExtractor
         {
             Environment.SetEnvironmentVariable("OMNIWATCH_TUTK_DIR", tutkDir);
         }
+
+        var hikDir = Path.Combine(targetDir, "hikvision");
+        if (Directory.Exists(hikDir) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OMNIWATCH_HIKSDK_DIR")))
+        {
+            Environment.SetEnvironmentVariable("OMNIWATCH_HIKSDK_DIR", hikDir);
+        }
+
+        var dahuaDir = Path.Combine(targetDir, "dahua");
+        if (Directory.Exists(dahuaDir) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OMNIWATCH_DAHUASDK_DIR")))
+        {
+            Environment.SetEnvironmentVariable("OMNIWATCH_DAHUASDK_DIR", dahuaDir);
+        }
     }
 
     private static string ComputeShortSha256(Stream stream)

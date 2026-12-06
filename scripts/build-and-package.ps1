@@ -7,7 +7,8 @@
     [switch]$SkipInstaller,
     [switch]$CreatePortableZip,
     [switch]$CreatePortableExe,
-    [switch]$PortableOnly
+    [switch]$PortableOnly,
+    [switch]$IncludeVendorSdks
 )
 
 $ErrorActionPreference = "Stop"
@@ -105,6 +106,16 @@ if (-not $PortableOnly) {
 
     # Safety guarantee: never leak any stray plaintext .lic file into the user-facing distribution folder
     Get-ChildItem -Path $publishDir -Filter "*.lic" -ErrorAction SilentlyContinue | Remove-Item -Force
+
+    # Safety guarantee: never bundle proprietary third-party vendor SDK DLLs into public open-source releases unless opted in
+    if (-not $IncludeVendorSdks) {
+        foreach ($vendorDir in @("hikvision", "dahua")) {
+            $vp = Join-Path $publishDir $vendorDir
+            if (Test-Path $vp) {
+                Remove-Item -Recurse -Force $vp
+            }
+        }
+    }
 
     # 3. Bundle FFmpeg 8.1 LGPL Shared DLLs
     Write-Host "[3/6] 準備 FFmpeg 8.1 LGPL DLL..." -ForegroundColor Yellow

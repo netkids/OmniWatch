@@ -36,8 +36,9 @@
             <TextBlock Text="{Binding ActiveSiteBanner}" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
           </StackPanel>
 
-          <!-- Group 2: Quick Layout Shortcuts (4 / 9 / 16) + Visual 16-Layout Dropdown Picker -->
+          <!-- Group 2: Quick Layout Shortcuts (1 / 4 / 9 / 16) + Visual 16-Layout Dropdown Picker -->
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,2,12,2">
+            <Button Content="1" ToolTip.Tip="1 格 (單畫面 · 主碼流)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Single1x1" />
             <Button Content="4" ToolTip.Tip="4 格 (2×2)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Quad2x2" />
             <Button Content="9" ToolTip.Tip="9 格 (3×3)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Nine3x3" />
             <Button Content="16" ToolTip.Tip="16 格 (4×4)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Sixteen4x4" />
