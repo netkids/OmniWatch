@@ -18,13 +18,13 @@
           Link="%(Filename)%(Extension)" />
     <!-- Optional drop-in official Hikvision Windows x64 HCNetSDK (port 8000) -->
     <None Include="Native\hikvision-win-x64\**\*"
-          Condition="Exists('Native\hikvision-win-x64')"
+          Condition="'$(ExcludeVendorSdks)' != 'true' and Exists('Native\hikvision-win-x64')"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Link="hikvision\%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- Optional drop-in official Dahua Windows x64 NetSDK (port 37777) -->
     <None Include="Native\dahua-win-x64\**\*"
-          Condition="Exists('Native\dahua-win-x64')"
+          Condition="'$(ExcludeVendorSdks)' != 'true' and Exists('Native\dahua-win-x64')"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Link="dahua\%(RecursiveDir)%(Filename)%(Extension)" />

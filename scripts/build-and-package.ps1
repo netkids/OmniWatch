@@ -41,6 +41,9 @@ function Get-SecretPublishArgs {
         Write-Host "      [編譯期加密內嵌雲端授權 API 驗證密鑰 — 動態下發模式]" -ForegroundColor Green
         $extra += "-p:LicenseApiSecret=$LicenseApiSecret"
     }
+    if (-not $IncludeVendorSdks) {
+        $extra += "-p:ExcludeVendorSdks=true"
+    }
     return $extra
 }
 
