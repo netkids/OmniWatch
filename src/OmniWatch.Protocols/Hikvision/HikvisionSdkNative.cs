@@ -265,6 +265,9 @@ public static class HikvisionSdkNative
     private static readonly Lock SyncLock = new();
     private static IntPtr _sdkHandle;
     private static bool _initialized;
+    private static string? _cloudEzvizAccessToken;
+    private static string? _cloudEzvizServerAddress;
+    private static string? _cloudEzvizAppId;
 
     private static NetDvrInitDelegate? _init;
     private static NetDvrCleanupDelegate? _cleanup;
@@ -372,6 +375,35 @@ public static class HikvisionSdkNative
     }
 
     public static bool SupportsOpenEzviz => _createOpenEzvizUser is not null && _deleteOpenEzvizUser is not null;
+
+    /// <summary>
+    /// Injects (or clears when accessToken is null) cloud-provisioned Hikvision EZVIZ / Hik-Connect credentials
+    /// in memory only (never written to plaintext config files).
+    /// </summary>
+    public static void SetCloudProvisionedEzviz(string? accessToken, string? serverAddress = null, string? appId = null)
+    {
+        lock (SyncLock)
+        {
+            if (string.IsNullOrWhiteSpace(accessToken))
+            {
+                _cloudEzvizAccessToken = null;
+                _cloudEzvizServerAddress = null;
+                _cloudEzvizAppId = null;
+            }
+            else
+            {
+                _cloudEzvizAccessToken = accessToken.Trim();
+                _cloudEzvizServerAddress = string.IsNullOrWhiteSpace(serverAddress) ? null : serverAddress.Trim();
+                _cloudEzvizAppId = string.IsNullOrWhiteSpace(appId) ? null : appId.Trim();
+            }
+        }
+    }
+
+    public static (string? AccessToken, string? ServerAddress, string? AppId) GetCloudProvisionedEzviz()
+    {
+        lock (SyncLock)
+            return (_cloudEzvizAccessToken, _cloudEzvizServerAddress, _cloudEzvizAppId);
+    }
 
     public static int CreateOpenEzvizUser(
         string serverAddress,

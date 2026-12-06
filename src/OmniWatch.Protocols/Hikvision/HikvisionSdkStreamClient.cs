@@ -40,19 +40,27 @@ public sealed class HikvisionSdkStreamClient : IDvrStreamClient
             if (!HikvisionSdkNative.SupportsOpenEzviz)
                 throw new NotSupportedException("目前載入的 HCNetSDK.dll 未匯出 NET_DVR_CreateOpenEzvizUser，請改用海康官方 V6.1+ Windows x64 SDK。");
 
+            var (cloudToken, cloudServerDefault, cloudAppIdDefault) = HikvisionSdkNative.GetCloudProvisionedEzviz();
             var token = !string.IsNullOrWhiteSpace(endpoint.EzvizAccessToken)
                 ? endpoint.EzvizAccessToken.Trim()
-                : Environment.GetEnvironmentVariable("OMNIWATCH_EZVIZ_ACCESS_TOKEN")?.Trim();
+                : !string.IsNullOrWhiteSpace(cloudToken)
+                    ? cloudToken
+                    : Environment.GetEnvironmentVariable("OMNIWATCH_EZVIZ_ACCESS_TOKEN")?.Trim();
 
             if (string.IsNullOrWhiteSpace(token))
             {
                 throw new NotSupportedException(
-                    $"偵測到海康 9 碼序列號 ({endpoint.Host.Trim()})，請於端點設定的「螢石 / Hik-Connect AccessToken」欄位（或環境變數 OMNIWATCH_EZVIZ_ACCESS_TOKEN）填入官方雲端授權 Token。");
+                    $"偵測到海康 9 碼序列號 ({endpoint.Host.Trim()})，請於端點設定的「螢石 / Hik-Connect AccessToken」欄位、官方雲端授權 API 或環境變數 OMNIWATCH_EZVIZ_ACCESS_TOKEN 提供授權 Token。");
             }
 
-            var cloudServer = string.IsNullOrWhiteSpace(endpoint.EzvizServerAddress)
-                ? "open.ys7.com"
-                : endpoint.EzvizServerAddress.Trim();
+            var cloudServer = !string.IsNullOrWhiteSpace(endpoint.EzvizServerAddress)
+                ? endpoint.EzvizServerAddress.Trim()
+                : !string.IsNullOrWhiteSpace(cloudServerDefault)
+                    ? cloudServerDefault
+                    : "open.ys7.com";
+            var appId = !string.IsNullOrWhiteSpace(endpoint.EzvizAppId)
+                ? endpoint.EzvizAppId.Trim()
+                : cloudAppIdDefault;
             ushort cloudPort = endpoint.Port is 443 or 80 ? (ushort)endpoint.Port : (ushort)443;
 
             onStatus?.Invoke(new StreamStatusUpdate(
@@ -66,7 +74,7 @@ public sealed class HikvisionSdkStreamClient : IDvrStreamClient
                     cloudPort,
                     endpoint.Host,
                     token,
-                    endpoint.EzvizAppId,
+                    appId,
                     out var infoV40);
                 devInfo = infoV40.struDeviceV30;
             }, cancellationToken).ConfigureAwait(false);

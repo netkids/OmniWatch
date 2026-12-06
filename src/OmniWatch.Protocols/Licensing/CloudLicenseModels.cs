@@ -75,6 +75,18 @@ public sealed class CloudLicensePayload
     [JsonPropertyName("tutkLicenseKey")]
     public string? TutkLicenseKey { get; set; }
 
+    /// <summary>Optional Hikvision EZVIZ / Hik-Connect OAuth AccessToken provisioned dynamically (auto-refreshed in memory).</summary>
+    [JsonPropertyName("ezvizAccessToken")]
+    public string? EzvizAccessToken { get; set; }
+
+    /// <summary>Optional Hikvision EZVIZ / Hik-Connect API host (defaults to open.ys7.com).</summary>
+    [JsonPropertyName("ezvizServerAddress")]
+    public string? EzvizServerAddress { get; set; }
+
+    /// <summary>Optional Hikvision EZVIZ / Hik-Connect developer AppID / AppKey.</summary>
+    [JsonPropertyName("ezvizAppId")]
+    public string? EzvizAppId { get; set; }
+
     [JsonPropertyName("allowP2p")]
     public bool AllowP2p { get; set; } = true;
 

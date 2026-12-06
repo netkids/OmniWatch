@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OmniWatch.Protocols.Hikvision;
 using OmniWatch.Protocols.Tutk;
 
 namespace OmniWatch.Protocols.Licensing;
@@ -227,6 +228,7 @@ public sealed class CloudLicenseClient : IDisposable
         CurrentLicense = null;
         TutkNativeLibrary.SetCloudProvisionedKey(null);
         TutkTunnelSessionPool.ShutdownAll();
+        HikvisionSdkNative.SetCloudProvisionedEzviz(null);
         try
         {
             if (File.Exists(_cacheFilePath))
@@ -248,6 +250,18 @@ public sealed class CloudLicenseClient : IDisposable
         {
             TutkNativeLibrary.SetCloudProvisionedKey(null);
             TutkTunnelSessionPool.ShutdownAll();
+        }
+
+        if (payload.AllowP2p && !string.IsNullOrWhiteSpace(payload.EzvizAccessToken))
+        {
+            HikvisionSdkNative.SetCloudProvisionedEzviz(
+                payload.EzvizAccessToken,
+                payload.EzvizServerAddress,
+                payload.EzvizAppId);
+        }
+        else
+        {
+            HikvisionSdkNative.SetCloudProvisionedEzviz(null);
         }
     }
 

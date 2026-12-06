@@ -34,3 +34,20 @@ OmniWatch uses the following open-source libraries and AI models under commercia
 8. **PP-OCRv3 English Detection & Recognition Models (`en_PP-OCRv3_det_infer.onnx`, `en_PP-OCRv3_rec_infer.onnx`, `en_dict.txt`)**
    - License: Apache License 2.0
    - Source: PaddleOCR / RapidOCR (`PaddlePaddle/PaddleOCR`, `SWHL/RapidOCR`)
+
+---
+
+## Optional User / Partner-Provided Vendor SDKs (Not Bundled)
+
+OmniWatch provides clean dynamic runtime loading (`NativeLibrary.TryLoad`) interfaces for the following proprietary vendor SDKs. **No binary DLLs, headers, or license keys from these vendors are included in this repository or in public OmniWatch releases.** Users or authorized commercial partners who drop these DLLs into local plugin directories must obtain them directly from the respective vendors and comply with each vendor's license terms:
+
+9. **ThroughTek (TUTK) Kalay P2P SDK** (`IOTCAPIs.dll`, `P2PTunnelAPIs.dll`, `TUTKGlobalAPIs.dll`)
+   - Commercial proprietary SDK by ThroughTek Co., Ltd. (Requires official TUTK license key / cloud provisioning).
+
+10. **Hikvision Device Network SDK (`HCNetSDK.dll`, `HCCore.dll`, `HCNetSDKCom\*.dll`)**
+    - Proprietary SDK by Hangzhou Hikvision Digital Technology Co., Ltd.
+    - Dynamically loaded at runtime from `hikvision\` or `%APPDATA%\OmniWatch\hikvision\` when direct TCP port 8000 or EZVIZ / Hik-Connect cloud serial-number access is used.
+
+11. **Dahua Device Network SDK (`dhnetsdk.dll` / `netsdk.dll`, `dhconfigsdk.dll`, `avnetsdk.dll`)**
+    - Proprietary SDK by Zhejiang Dahua Technology Co., Ltd.
+    - Dynamically loaded at runtime from `dahua\` or `%APPDATA%\OmniWatch\dahua\` when direct TCP port 37777 access is used.

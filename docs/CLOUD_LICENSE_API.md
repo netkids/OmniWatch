@@ -1,6 +1,6 @@
 # OmniWatch 官方雲端授權下發 API 規範手冊（Cloud License Provisioning API v1）
 
-本手冊供官方／授權發行團隊建置 **OmniWatch 雲端授權伺服器** 使用。透過本機制，終端安裝包內**完全不含任何 TUTK License Key 明文或靜態 `.lic` 檔**；所有授權判斷（到期日、綁定機台數、停權撤銷、功能開關）與 **TUTK Kalay License Key 下發**皆由官方伺服器透過 **雙向加密通道（HMAC-SHA256 防偽簽章 ＋ AES-256-GCM 端對端加密）** 即時管控。
+本手冊供官方／授權發行團隊建置 **OmniWatch 雲端授權伺服器** 使用。透過本機制，終端安裝包內**完全不含任何 TUTK License Key 或海康螢石雲 AccessToken 明文／靜態 `.lic` 檔**；所有授權判斷（到期日、綁定機台數、停權撤銷、功能開關）與多品牌雲端 P2P 憑證（**TUTK Kalay License Key** 及選配 **海康螢石雲／Hik-Connect OpenAPI `AccessToken`**）皆由官方伺服器透過 **雙向加密通道（HMAC-SHA256 防偽簽章 ＋ AES-256-GCM 端對端加密）** 即時管控與自動續約換證。
 
 ---
 
@@ -117,6 +117,9 @@ sessionKey = SHA256( UTF8("OmniWatch.License.Key.v1|" + apiSecret + "|" + nonce)
   "customer": "範例科技股份有限公司",
   "machineId": "A1B2-C3D4-E5F6-7890-1234-5678",
   "tutkLicenseKey": "官方TUTK_Kalay_License_Key_放置於此",
+  "ezvizAccessToken": "選填_海康螢石雲或HikConnect_OAuth_AccessToken",
+  "ezvizServerAddress": "open.ys7.com",
+  "ezvizAppId": "選填_開發者AppID",
   "allowP2p": true,
   "allowAi": true,
   "maxChannels": 36,
@@ -134,7 +137,10 @@ sessionKey = SHA256( UTF8("OmniWatch.License.Key.v1|" + apiSecret + "|" + nonce)
 | `customer` | `string?` | 授權客戶名稱（選填） |
 | `machineId` | `string` | 綁定之目標機器碼（App 解密後會比對與本機一致才套用） |
 | `tutkLicenseKey` | `string?` | 官方 TUTK Kalay License Key（僅於記憶體中動態注入，**絕不落地明文**） |
-| `allowP2p` | `bool` | 是否允許啟用 TUTK P2P 連線（設為 `false` 時 App 會拒絕注入金鑰並中斷 P2P） |
+| `ezvizAccessToken` | `string?` | **選填**（向下相容 v1）：海康螢石雲／Hik-Connect OpenAPI `AccessToken`。建議於伺服器端以 `AppKey`/`AppSecret` 換發並隨 `refreshAfterSec`（預設 6 小時）自動輪換，終端完全免手動更新（停權 `401/403` 時同步抹除） |
+| `ezvizServerAddress` | `string?` | **選填**：海康雲端節點位址（留空預設 `open.ys7.com`；國際版可填 `api.hik-connect.com`） |
+| `ezvizAppId` | `string?` | **選填**：海康螢石雲／Hik-Connect 開發者 `AppID` / `AppKey` |
+| `allowP2p` | `bool` | 是否允許啟用雲端 P2P 連線（TUTK 與海康序列號皆受控；設為 `false` 時會清除記憶體金鑰並中斷 P2P） |
 | `allowAi` | `bool` | 是否允許 AI 功能（保留供進階商業版權限控管） |
 | `maxChannels` | `int` | 授權最大通道數 |
 | `issuedAtUnix` | `long` | 本次核發時間（UTC Unix 秒） |
@@ -225,6 +231,10 @@ app.MapPost("/api/v1/license/provision", async (HttpRequest request) =>
         customer = "官方授權客戶",
         machineId,
         tutkLicenseKey = officialTutkKey,
+        // 選配：若需同時動態下發海康 9 碼序列號雲端 Token，取消下方註解並由伺服器定時向 open.ys7.com 換發
+        // ezvizAccessToken = currentEzvizToken,
+        // ezvizServerAddress = "open.ys7.com",
+        // ezvizAppId = officialEzvizAppId,
         allowP2p = true,
         allowAi = true,
         maxChannels = 36,
@@ -311,6 +321,10 @@ app.post("/api/v1/license/provision", (req, res) => {
     customer: "官方授權客戶",
     machineId,
     tutkLicenseKey: OFFICIAL_TUTK_KEY,
+    // 選配：若需動態下發海康 9 碼序列號雲端 Token（免終端每 7 天重貼）
+    // ezvizAccessToken: process.env.CURRENT_EZVIZ_ACCESS_TOKEN,
+    // ezvizServerAddress: "open.ys7.com",
+    // ezvizAppId: process.env.OFFICIAL_EZVIZ_APP_ID,
     allowP2p: true,
     allowAi: true,
     maxChannels: 36,
@@ -394,6 +408,10 @@ async def provision_license(request: Request):
         "customer": "官方授權客戶",
         "machineId": machine_id,
         "tutkLicenseKey": OFFICIAL_TUTK_KEY,
+        # 選配：若需動態下發海康 9 碼序列號雲端 Token（免終端每 7 天重貼）
+        # "ezvizAccessToken": os.environ.get("CURRENT_EZVIZ_ACCESS_TOKEN"),
+        # "ezvizServerAddress": "open.ys7.com",
+        # "ezvizAppId": os.environ.get("OFFICIAL_EZVIZ_APP_ID"),
         "allowP2p": True,
         "allowAi": True,
         "maxChannels": 36,
@@ -423,7 +441,7 @@ async def provision_license(request: Request):
 
 ## 6. 官方發行建置指令（將 API 網址與加密密鑰內嵌進安裝檔）
 
-架設好上方雲端 API 後，官方打包發行時只需放入 TUTK DLL 並傳入 `-LicenseApiUrl` 與 `-LicenseApiSecret`（**無需**提供 `-TutkLicenseKey`，完全交由雲端動態核發！）：
+架設好上方雲端 API 後，官方打包發行時只需放入所需的原廠 DLL（如 TUTK 或搭配 `-IncludeVendorSdks` 納入海康／大華 x64 SDK）並傳入 `-LicenseApiUrl` 與 `-LicenseApiSecret`（**無需**提供 `-TutkLicenseKey` 或明文 Token，完全交由雲端動態核發！）：
 
 ```powershell
 .\scripts\build-and-package.ps1 `
