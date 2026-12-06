@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using OmniWatch.App.Controls;
 using OmniWatch.Core.Models;
 
 namespace OmniWatch.App.Views;
@@ -27,6 +28,7 @@ public partial class SiteGroupDialog : Window
         NameBox.Text = preset.Name;
         AllowDragCheck.IsChecked = preset.AllowDragReorder;
 
+        PopulateGridModeComboBox();
         SelectGridModeBox(preset.AutoFitGrid ? "Auto" : preset.GridMode.ToString());
 
         // Load existing assignments in slot order
@@ -39,6 +41,37 @@ public partial class SiteGroupDialog : Window
 
         BuildSourceDvrCards();
         RefreshSelectedList();
+    }
+
+    private void PopulateGridModeComboBox()
+    {
+        foreach (var def in GridLayoutHelper.SelectableLayouts)
+        {
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            row.Children.Add(new LayoutIconControl
+            {
+                LayoutMode = def.Mode,
+                Width = 24,
+                Height = 16,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = def.DisplayName,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            GridModeBox.Items.Add(new ComboBoxItem
+            {
+                Tag = def.Mode.ToString(),
+                Content = row
+            });
+        }
     }
 
     private void SelectGridModeBox(string tag)

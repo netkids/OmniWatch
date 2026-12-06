@@ -18,6 +18,8 @@ namespace OmniWatch.App.Views;
 public partial class MainWindow : Window
 {
     private readonly List<VideoSlotView> _slotViews = [];
+    private readonly List<(GridLayoutMode Mode, Button CardButton, LayoutIconControl Icon)> _layoutPickerCards = [];
+    private bool _isLayoutPickerOpen;
     private WindowState _stateBeforeFullScreen = WindowState.Normal;
     private SmartSearchWindow? _smartSearchWindow;
     private bool _isRestoringWindowState = true;
@@ -123,6 +125,8 @@ public partial class MainWindow : Window
         VideoWallHostGrid.PointerMoved += OnWallDragPointerMoved;
         VideoWallHostGrid.PointerReleased += OnWallDragPointerReleased;
         VideoWallHostGrid.PointerCaptureLost += OnWallDragPointerCaptureLost;
+
+        BuildLayoutPickerCards();
         Closing += (_, _) =>
         {
             if (Vm is not null && WindowState is WindowState.Normal or WindowState.Maximized)
@@ -407,10 +411,106 @@ public partial class MainWindow : Window
     }
 
     private bool IsTopBarPopupActive() =>
+        _isLayoutPickerOpen ||
         PlaybackDatePicker.IsDropDownOpen ||
         PlaybackHourCombo.IsDropDownOpen ||
         PlaybackMinuteCombo.IsDropDownOpen ||
         PlaybackSecondCombo.IsDropDownOpen;
+
+    private void BuildLayoutPickerCards()
+    {
+        LayoutPickerWrapPanel.Children.Clear();
+        _layoutPickerCards.Clear();
+
+        foreach (var def in GridLayoutHelper.SelectableLayouts)
+        {
+            var mode = def.Mode;
+            var icon = new LayoutIconControl
+            {
+                LayoutMode = mode,
+                Width = 64,
+                Height = 40,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+
+            var title = new TextBlock
+            {
+                Text = def.ShortLabel,
+                FontSize = 12,
+                FontWeight = FontWeight.Bold,
+                Foreground = new SolidColorBrush(Color.Parse("#F1F5F9")),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+
+            var sub = new TextBlock
+            {
+                Text = $"{def.SlotCount} 格",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.Parse("#94A3B8")),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+
+            var stack = new StackPanel
+            {
+                Spacing = 3,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { icon, title, sub }
+            };
+
+            var btn = new Button
+            {
+                Width = 98,
+                Margin = new Thickness(3),
+                Padding = new Thickness(6, 7),
+                CornerRadius = new CornerRadius(7),
+                BorderThickness = new Thickness(1.5),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Content = stack
+            };
+            ToolTip.SetTip(btn, $"{def.DisplayName} — {def.Description}");
+            btn.Click += async (_, _) =>
+            {
+                LayoutPickerButton.Flyout?.Hide();
+                if (Vm is not null)
+                    await Vm.SetLayoutAsync(mode.ToString());
+            };
+
+            _layoutPickerCards.Add((mode, btn, icon));
+            LayoutPickerWrapPanel.Children.Add(btn);
+        }
+
+        RefreshLayoutPickerSelection();
+    }
+
+    private void RefreshLayoutPickerSelection()
+    {
+        var activeMode = Vm is not null ? GridLayoutHelper.Normalize(Vm.CurrentLayout) : GridLayoutMode.Quad2x2;
+        var activeBg = new SolidColorBrush(Color.Parse("#172A46"));
+        var activeBorder = new SolidColorBrush(Color.Parse("#38BDF8"));
+        var normalBg = new SolidColorBrush(Color.Parse("#131C2E"));
+        var normalBorder = new SolidColorBrush(Color.Parse("#24344D"));
+
+        foreach (var (mode, btn, icon) in _layoutPickerCards)
+        {
+            bool isSelected = mode == activeMode;
+            icon.IsSelected = isSelected;
+            btn.Background = isSelected ? activeBg : normalBg;
+            btn.BorderBrush = isSelected ? activeBorder : normalBorder;
+        }
+    }
+
+    private void OnLayoutPickerOpened(object? sender, EventArgs e)
+    {
+        _isLayoutPickerOpen = true;
+        RefreshLayoutPickerSelection();
+        OnTopBarPopupOpened(sender, e);
+    }
+
+    private void OnLayoutPickerClosed(object? sender, EventArgs e)
+    {
+        _isLayoutPickerOpen = false;
+        OnTopBarPopupClosed(sender, e);
+    }
 
     private void OnTopBarPopupOpened(object? sender, EventArgs e)
     {
@@ -492,88 +592,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        switch (GridLayoutHelper.Normalize(Vm.CurrentLayout))
-        {
-            case GridLayoutMode.Single1x1:
-                BuildUniformGrid(1, 1);
-                break;
-            case GridLayoutMode.Quad2x2:
-                BuildUniformGrid(2, 2);
-                break;
-            case GridLayoutMode.Six1Plus5:
-                BuildOnePlusFiveGrid();
-                break;
-            case GridLayoutMode.Nine3x3:
-                BuildUniformGrid(3, 3);
-                break;
-            case GridLayoutMode.Sixteen4x4:
-                BuildUniformGrid(4, 4);
-                break;
-            case GridLayoutMode.TwentyFive5x5:
-                BuildUniformGrid(5, 5);
-                break;
-            case GridLayoutMode.ThirtySix6x6:
-                BuildUniformGrid(6, 6);
-                break;
-        }
-    }
-
-    private void BuildUniformGrid(int rows, int cols)
-    {
-        for (var r = 0; r < rows; r++)
+        var def = GridLayoutHelper.GetDefinition(Vm.CurrentLayout);
+        for (var r = 0; r < def.Rows; r++)
             VideoWallGrid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
-        for (var c = 0; c < cols; c++)
+        for (var c = 0; c < def.Cols; c++)
             VideoWallGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 
-        var idx = 0;
-        for (var r = 0; r < rows; r++)
+        for (var i = 0; i < def.Cells.Count && i < _slotViews.Count; i++)
         {
-            for (var c = 0; c < cols; c++)
-            {
-                if (idx >= _slotViews.Count) return;
-                var view = _slotViews[idx++];
-                Grid.SetRow(view, r);
-                Grid.SetColumn(view, c);
-                Grid.SetRowSpan(view, 1);
-                Grid.SetColumnSpan(view, 1);
-                VideoWallGrid.Children.Add(view);
-            }
-        }
-    }
-
-    private void BuildOnePlusFiveGrid()
-    {
-        for (var i = 0; i < 3; i++)
-        {
-            VideoWallGrid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
-            VideoWallGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        }
-
-        var hero = _slotViews[0];
-        Grid.SetRow(hero, 0);
-        Grid.SetColumn(hero, 0);
-        Grid.SetRowSpan(hero, 2);
-        Grid.SetColumnSpan(hero, 2);
-        VideoWallGrid.Children.Add(hero);
-
-        (int Row, int Col)[] subPositions =
-        [
-            (0, 2),
-            (1, 2),
-            (2, 0),
-            (2, 1),
-            (2, 2)
-        ];
-
-        for (var i = 0; i < subPositions.Length; i++)
-        {
-            var view = _slotViews[i + 1];
-            Grid.SetRow(view, subPositions[i].Row);
-            Grid.SetColumn(view, subPositions[i].Col);
-            Grid.SetRowSpan(view, 1);
-            Grid.SetColumnSpan(view, 1);
+            var cell = def.Cells[i];
+            var view = _slotViews[i];
+            Grid.SetRow(view, cell.Row);
+            Grid.SetColumn(view, cell.Col);
+            Grid.SetRowSpan(view, cell.RowSpan);
+            Grid.SetColumnSpan(view, cell.ColSpan);
             VideoWallGrid.Children.Add(view);
         }
+
+        RefreshLayoutPickerSelection();
     }
 
     private void OnCloseAppClick(object? sender, RoutedEventArgs e)
@@ -1302,6 +1338,24 @@ public partial class MainWindow : Window
 
         win.Closed += (_, _) => slot.HoldFrozenForForensicWindow(false);
         win.Show(this);
+    }
+
+    private async void OnSaveLayoutChangesClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null || !Vm.HasUnsavedLayoutChanges)
+            return;
+
+        if (Vm.RequiresNewPresetNameOnSave)
+        {
+            var (suggested, siteCount, slotCount) = Vm.GetSuggestedIntegratedPresetInfo();
+            var dlg = new SavePresetNameDialog(suggested, siteCount, slotCount);
+            await dlg.ShowDialog(this);
+            if (!string.IsNullOrWhiteSpace(dlg.PresetName))
+                Vm.SaveCurrentLayoutAsNewPreset(dlg.PresetName);
+            return;
+        }
+
+        Vm.SaveCurrentLayoutInPlace();
     }
 
     private async void OnOpenSettingsDialogClick(object? sender, RoutedEventArgs e)

@@ -33,6 +33,12 @@ public sealed partial class DvrEndpoint
     /// </summary>
     public GridLayoutMode? LastSelectedGridMode { get; set; }
 
+    /// <summary>
+    /// Optional custom channel-to-slot order explicitly saved by the user for this endpoint.
+    /// When null or empty, slots default to sequential CH1..CHn.
+    /// </summary>
+    public List<LayoutSlotAssignment>? SavedSlots { get; set; }
+
     public string? Alias { get; set; }
     public string? Mac { get; set; }
 

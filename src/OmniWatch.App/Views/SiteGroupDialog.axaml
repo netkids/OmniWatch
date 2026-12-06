@@ -21,12 +21,6 @@
         <TextBlock Grid.Column="4" Text="切割畫面" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
         <ComboBox Grid.Column="6" x:Name="GridModeBox" HorizontalAlignment="Stretch" SelectedIndex="0">
           <ComboBoxItem Content="自動依通道數決定" Tag="Auto" />
-          <ComboBoxItem Content="4 格 (2×2)" Tag="Quad2x2" />
-          <ComboBoxItem Content="6 格 (1+5 主+子)" Tag="Six1Plus5" />
-          <ComboBoxItem Content="9 格 (3×3)" Tag="Nine3x3" />
-          <ComboBoxItem Content="16 格 (4×4)" Tag="Sixteen4x4" />
-          <ComboBoxItem Content="25 格 (5×5)" Tag="TwentyFive5x5" />
-          <ComboBoxItem Content="36 格 (6×6)" Tag="ThirtySix6x6" />
         </ComboBox>
       </Grid>
 

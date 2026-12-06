@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:OmniWatch.App.ViewModels"
+        xmlns:controls="using:OmniWatch.App.Controls"
         xmlns:models="using:OmniWatch.Core.Models"
         x:Class="OmniWatch.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -35,15 +36,72 @@
             <TextBlock Text="{Binding ActiveSiteBanner}" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
           </StackPanel>
 
-          <!-- Group 2: Grid Layout Switcher (1 / 4 / 1+5 / 9 / 16 / 25 / 36) -->
+          <!-- Group 2: Quick Layout Shortcuts (4 / 9 / 16) + Visual 16-Layout Dropdown Picker -->
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,2,12,2">
-            <Button Content="1" ToolTip.Tip="單畫面 (1×1 自動主碼流)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Single1x1" />
             <Button Content="4" ToolTip.Tip="4 格 (2×2)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Quad2x2" />
-            <Button Content="1+5" ToolTip.Tip="6 格 (1大主碼流 + 5小子碼流)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Six1Plus5" />
             <Button Content="9" ToolTip.Tip="9 格 (3×3)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Nine3x3" />
             <Button Content="16" ToolTip.Tip="16 格 (4×4)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Sixteen4x4" />
-            <Button Content="25" ToolTip.Tip="25 格 (5×5)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="TwentyFive5x5" />
-            <Button Content="36" ToolTip.Tip="36 格 (6×6)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="ThirtySix6x6" />
+            <Button x:Name="LayoutPickerButton"
+                    Classes="tool"
+                    Padding="9,4"
+                    Margin="2,0,0,0"
+                    ToolTip.Tip="展開 16 種圖示化分割佈局（雙擊任一畫面格可直接放大單畫面）">
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <controls:LayoutIconControl LayoutMode="{Binding CurrentLayout}"
+                                            IsSelected="True"
+                                            Width="24"
+                                            Height="16"
+                                            VerticalAlignment="Center" />
+                <TextBlock Text="{Binding CurrentLayoutDisplayName}"
+                           FontSize="{DynamicResource FontSizeSm}"
+                           FontWeight="SemiBold"
+                           Foreground="#F1F5F9"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="▾"
+                           FontSize="{DynamicResource FontSizeXs}"
+                           Foreground="#94A3B8"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedLeft"
+                        Opened="OnLayoutPickerOpened"
+                        Closed="OnLayoutPickerClosed">
+                  <Border Background="#0F172A"
+                          BorderBrush="#253652"
+                          BorderThickness="1"
+                          CornerRadius="10"
+                          Padding="12"
+                          Width="444">
+                    <StackPanel Spacing="10">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="選擇視牆分割佈局（共 16 種）"
+                                   FontSize="{DynamicResource FontSizeMd}"
+                                   FontWeight="Bold"
+                                   Foreground="#F8FAFC" />
+                        <TextBlock Text="雙擊任一畫面即可放大 1×1"
+                                   FontSize="{DynamicResource FontSizeXs}"
+                                   Foreground="#64748B"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+                      <WrapPanel x:Name="LayoutPickerWrapPanel" Orientation="Horizontal" />
+                    </StackPanel>
+                  </Border>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            <Button Content="{Binding SaveLayoutButtonText}"
+                    ToolTip.Tip="{Binding SaveLayoutButtonToolTip}"
+                    IsVisible="{Binding HasUnsavedLayoutChanges}"
+                    Background="#059669"
+                    Foreground="#FFFFFF"
+                    BorderBrush="#34D399"
+                    BorderThickness="1.5"
+                    CornerRadius="6"
+                    Padding="10,4"
+                    Margin="4,0,0,0"
+                    FontSize="{DynamicResource FontSizeSm}"
+                    FontWeight="Bold"
+                    Click="OnSaveLayoutChangesClick" />
           </StackPanel>
 
           <!-- Group 3: AI & View Controls -->

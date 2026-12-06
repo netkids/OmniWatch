@@ -55,6 +55,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private string? _activeSourceEndpointId;
     private string? _activeSourcePresetId;
+    private readonly (string? EndpointId, int ChannelIndex)[] _savedSlotsSnapshot = new (string?, int)[MaxSlots];
     private long _playbackRequestUnix = -1;
     private long _lastObservedPlaybackUnix = -1;
     private bool _isSyncingPlaybackTime;
@@ -98,6 +99,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private string _engineStatusText = string.Empty;
     [ObservableProperty] private string _activityStatusText = "就緒 — 雙擊左側站點快速開啟，或點選通道自由混排";
     [ObservableProperty] private bool _isFfmpegReady;
+    [ObservableProperty] private bool _hasUnsavedLayoutChanges;
+    [ObservableProperty] private string _saveLayoutButtonText = "💾 儲存位置";
+    [ObservableProperty] private string _saveLayoutButtonToolTip = "儲存目前調整後的畫面位置配置";
+
+    /// <summary>
+    /// True when viewing a basic single DVR endpoint and the user has added channels from other DVR endpoints
+    /// (saving must prompt for a new multi-site integrated preset name).
+    /// </summary>
+    public bool RequiresNewPresetNameOnSave =>
+        !string.IsNullOrWhiteSpace(_activeSourceEndpointId) &&
+        AllSlots.Any(s => s.IsAssigned &&
+            !string.IsNullOrWhiteSpace(s.EndpointId) &&
+            !string.Equals(s.EndpointId, _activeSourceEndpointId, StringComparison.OrdinalIgnoreCase));
 
     public string StretchModeButtonText => StretchMode switch
     {
@@ -528,7 +542,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         }
     }
 
-    public int VisibleSlotCount => IsZoomedSingleView ? 1 : (int)CurrentLayout;
+    public int VisibleSlotCount => IsZoomedSingleView ? 1 : GridLayoutHelper.GetSlotCount(CurrentLayout);
+
+    public string CurrentLayoutDisplayName => GridLayoutHelper.ToDisplayName(CurrentLayout);
+
+    partial void OnCurrentLayoutChanged(GridLayoutMode value)
+    {
+        OnPropertyChanged(nameof(CurrentLayoutDisplayName));
+        OnPropertyChanged(nameof(VisibleSlotCount));
+    }
 
     public VideoSlotViewModel? ZoomedSlot =>
         IsZoomedSingleView && _zoomedSlotIndex >= 0 && _zoomedSlotIndex < AllSlots.Count
@@ -970,13 +992,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         foreach (var slot in AllSlots)
             _ = slot.ClearAsync();
 
-        // Populate all channels of this endpoint into AllSlots so expanding split (e.g. 9 -> 16) shows remaining channels immediately
-        var totalChannels = Math.Min(MaxSlots, epVm.Channels.Count);
-        for (var i = 0; i < totalChannels; i++)
+        // Restore user-saved custom slot order for this basic endpoint if available; otherwise populate sequentially
+        var restoredAny = false;
+        if (ep.SavedSlots is { Count: > 0 })
         {
-            AllSlots[i].Assign(ep, i, DetermineQualityForSlot(i));
+            foreach (var assign in ep.SavedSlots)
+            {
+                if (assign.SlotIndex is < 0 or >= MaxSlots) continue;
+                if (assign.ChannelIndex < 0 || assign.ChannelIndex >= epVm.Channels.Count) continue;
+                AllSlots[assign.SlotIndex].Assign(ep, assign.ChannelIndex, DetermineQualityForSlot(assign.SlotIndex));
+                restoredAny = true;
+            }
         }
 
+        if (!restoredAny)
+        {
+            // Populate all channels of this endpoint into AllSlots so expanding split (e.g. 9 -> 16) shows remaining channels immediately
+            var totalChannels = Math.Min(MaxSlots, epVm.Channels.Count);
+            for (var i = 0; i < totalChannels; i++)
+            {
+                AllSlots[i].Assign(ep, i, DetermineQualityForSlot(i));
+            }
+        }
+
+        CaptureSavedLayoutSnapshot();
         LayoutVisualChanged?.Invoke();
     }
 
@@ -1066,10 +1105,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         else if (_audioSlotIndex == toIndex) _audioSlotIndex = fromIndex;
 
         SelectSlot(toIndex);
-        PersistCurrentSlotsIfPreset();
+        RecomputeLayoutDirtyState();
         RecalculateSlotQualities();
 
-        ActivityStatusText = $"已交換視窗 #{fromIndex + 1} ↔ #{toIndex + 1}";
+        ActivityStatusText = HasUnsavedLayoutChanges
+            ? $"已交換視窗 #{fromIndex + 1} ↔ #{toIndex + 1}（尚未儲存，可按上方「{SaveLayoutButtonText}」）"
+            : $"已交換視窗 #{fromIndex + 1} ↔ #{toIndex + 1}";
         if (IsPlaying)
             await SyncStreamsAsync();
     }
@@ -1082,12 +1123,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
         var quality = DetermineQualityForSlot(targetIndex);
         AllSlots[targetIndex].Assign(channel.Endpoint, channel.ChannelIndex, quality);
-        PersistCurrentSlotsIfPreset();
+        RecomputeLayoutDirtyState();
 
         if (!IsZoomedSingleView && VisibleSlotCount > 1)
             SelectSlot((targetIndex + 1) % VisibleSlotCount);
 
-        ActivityStatusText = $"已指派 {channel.FullLabel} 至視窗 #{targetIndex + 1}";
+        ActivityStatusText = HasUnsavedLayoutChanges
+            ? $"已指派 {channel.FullLabel} 至視窗 #{targetIndex + 1}（尚未儲存，可按上方「{SaveLayoutButtonText}」）"
+            : $"已指派 {channel.FullLabel} 至視窗 #{targetIndex + 1}";
         IsPlaying = true;
         _config.WasPlayingOnLastClose = true;
         SaveConfigSafe();
@@ -1180,7 +1223,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             StopActiveAudio();
 
         await AllSlots[slotIndex].ClearAsync();
-        PersistCurrentSlotsIfPreset();
+        RecomputeLayoutDirtyState();
+
+        if (HasUnsavedLayoutChanges)
+            ActivityStatusText = $"已移除視窗 #{slotIndex + 1}（尚未儲存，可按上方「{SaveLayoutButtonText}」）";
 
         if (IsPlaying)
             await SyncStreamsAsync();
@@ -1289,6 +1335,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
                 if (!string.IsNullOrWhiteSpace(oldId))
                     idMap[oldId] = ep.Id;
+
+                if (ep.SavedSlots is { Count: > 0 })
+                {
+                    foreach (var s in ep.SavedSlots)
+                        s.EndpointId = ep.Id;
+                }
 
                 _config.Endpoints.Add(ep);
                 Endpoints.Add(new DvrEndpointItemViewModel(ep));
@@ -1551,8 +1603,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (CurrentLayout == GridLayoutMode.Single1x1 && slotIndex == 0 && _config.AutoMainStreamOnSingleView)
             return StreamQualityProfile.MainStream;
 
-        if (CurrentLayout == GridLayoutMode.Six1Plus5 && slotIndex == 0 && _config.AutoMainStreamOnHeroSlot)
-            return StreamQualityProfile.MainStream;
+        if (_config.AutoMainStreamOnHeroSlot)
+        {
+            var def = GridLayoutHelper.GetDefinition(CurrentLayout);
+            if (slotIndex >= 0 && slotIndex < def.Cells.Count && def.Cells[slotIndex].AutoMainStreamHero)
+                return StreamQualityProfile.MainStream;
+        }
 
         return StreamQualityProfile.SubStream;
     }
@@ -1586,7 +1642,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         }
         else
         {
-            var visible = (int)CurrentLayout;
+            var visible = GridLayoutHelper.GetSlotCount(CurrentLayout);
             for (var i = 0; i < visible && i < AllSlots.Count; i++)
             {
                 var slot = AllSlots[i];
@@ -1701,7 +1757,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             return;
         }
 
-        var visible = (int)CurrentLayout;
+        var visible = GridLayoutHelper.GetSlotCount(CurrentLayout);
         for (var i = 0; i < visible && i < AllSlots.Count; i++)
             AllSlots[i].EnqueueEncodedFrame(frame);
     }
@@ -1716,7 +1772,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             return;
         }
 
-        var visible = (int)CurrentLayout;
+        var visible = GridLayoutHelper.GetSlotCount(CurrentLayout);
         for (var i = 0; i < visible && i < AllSlots.Count; i++)
             AllSlots[i].EnqueueEncodedAudioFrame(audioFrame);
     }
@@ -1779,7 +1835,191 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             AllSlots[assign.SlotIndex].Assign(ep, assign.ChannelIndex, DetermineQualityForSlot(assign.SlotIndex));
         }
 
+        CaptureSavedLayoutSnapshot();
         LayoutVisualChanged?.Invoke();
+    }
+
+    public (string SuggestedName, int DistinctSiteCount, int AssignedSlotCount) GetSuggestedIntegratedPresetInfo()
+    {
+        var names = new List<string>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var assignedCount = 0;
+
+        foreach (var s in AllSlots)
+        {
+            if (!s.IsAssigned || string.IsNullOrWhiteSpace(s.EndpointId))
+                continue;
+            assignedCount++;
+            if (seenIds.Add(s.EndpointId))
+            {
+                var ep = _config.Endpoints.FirstOrDefault(e => e.Id == s.EndpointId);
+                if (ep is not null)
+                    names.Add(ep.DisplayLabel);
+            }
+        }
+
+        var suggested = names.Count switch
+        {
+            0 => $"多點整合 ({GridLayoutHelper.ToDisplayName(CurrentLayout)})",
+            1 => $"{names[0]} 自訂視牆",
+            2 => $"{names[0]} + {names[1]}",
+            _ => $"{names[0]} + {names[1]} 等 {names.Count} 站整合"
+        };
+        return (suggested, seenIds.Count, assignedCount);
+    }
+
+    public void SaveCurrentLayoutInPlace()
+    {
+        var currentSlots = BuildCurrentSlotAssignments();
+
+        // Case 1: Basic single DVR endpoint without mixing other endpoints -> remember custom slot positions only
+        if (!string.IsNullOrWhiteSpace(_activeSourceEndpointId))
+        {
+            var ep = _config.Endpoints.FirstOrDefault(e => e.Id == _activeSourceEndpointId);
+            if (ep is null)
+                return;
+
+            ep.SavedSlots = currentSlots;
+            ep.LastSelectedGridMode = CurrentLayout;
+            SaveConfigSafe();
+            CaptureSavedLayoutSnapshot();
+            ActivityStatusText = $"✅ 已記憶「{ep.DisplayLabel}」的畫面位置與分割設定";
+            return;
+        }
+
+        // Case 2: Existing multi-site integrated preset -> save updated slots & grid mode
+        if (!string.IsNullOrWhiteSpace(_activeSourcePresetId))
+        {
+            var preset = _config.Presets.FirstOrDefault(p => p.Id == _activeSourcePresetId);
+            if (preset is null)
+                return;
+
+            preset.AllowDragReorder = AllowDragReorder;
+            preset.GridMode = CurrentLayout;
+            preset.LastSelectedGridMode = CurrentLayout;
+            preset.AutoFitGrid = false;
+            preset.Slots = currentSlots;
+
+            // Refresh sidebar preset card (updates "X 路" and GridMode display)
+            var idx = Presets.IndexOf(preset);
+            if (idx >= 0)
+            {
+                Presets.RemoveAt(idx);
+                Presets.Insert(idx, preset);
+                SelectedPreset = preset;
+            }
+
+            SaveConfigSafe();
+            CaptureSavedLayoutSnapshot();
+            ActivityStatusText = $"✅ 已儲存整合站點「{preset.Name}」的畫面配置（{currentSlots.Count} 路）";
+        }
+    }
+
+    public void SaveCurrentLayoutAsNewPreset(string presetName)
+    {
+        var trimmed = presetName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            trimmed = GetSuggestedIntegratedPresetInfo().SuggestedName;
+
+        var currentSlots = BuildCurrentSlotAssignments();
+        var newPreset = new LayoutPreset
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = trimmed,
+            GridMode = CurrentLayout,
+            LastSelectedGridMode = CurrentLayout,
+            AllowDragReorder = AllowDragReorder,
+            AutoFitGrid = false,
+            Slots = currentSlots
+        };
+
+        _config.Presets.Add(newPreset);
+        Presets.Add(newPreset);
+
+        // Switch active context smoothly to the newly created integrated preset without interrupting live streams
+        SelectedPreset = newPreset;
+        _activeSourcePresetId = newPreset.Id;
+        _activeSourceEndpointId = null;
+        _config.ActivePresetId = newPreset.Id;
+        _config.ActiveEndpointId = null;
+
+        UpdateActiveSiteBanner();
+        SaveConfigSafe();
+        CaptureSavedLayoutSnapshot();
+        ActivityStatusText = $"✅ 已另存為多點整合站點「{newPreset.Name}」（{currentSlots.Count} 路）";
+    }
+
+    private List<LayoutSlotAssignment> BuildCurrentSlotAssignments()
+    {
+        var list = new List<LayoutSlotAssignment>();
+        for (var i = 0; i < AllSlots.Count; i++)
+        {
+            var s = AllSlots[i];
+            if (s.IsAssigned && !string.IsNullOrWhiteSpace(s.EndpointId))
+            {
+                list.Add(new LayoutSlotAssignment
+                {
+                    SlotIndex = i,
+                    EndpointId = s.EndpointId,
+                    ChannelIndex = s.ChannelIndex
+                });
+            }
+        }
+        return list;
+    }
+
+    private void CaptureSavedLayoutSnapshot()
+    {
+        for (var i = 0; i < MaxSlots && i < AllSlots.Count; i++)
+        {
+            var s = AllSlots[i];
+            _savedSlotsSnapshot[i] = s.IsAssigned && !string.IsNullOrWhiteSpace(s.EndpointId)
+                ? (s.EndpointId, s.ChannelIndex)
+                : (null, -1);
+        }
+
+        HasUnsavedLayoutChanges = false;
+        UpdateSaveButtonMetadata();
+    }
+
+    private void RecomputeLayoutDirtyState()
+    {
+        var dirty = false;
+        for (var i = 0; i < MaxSlots && i < AllSlots.Count; i++)
+        {
+            var s = AllSlots[i];
+            var curEp = s.IsAssigned && !string.IsNullOrWhiteSpace(s.EndpointId) ? s.EndpointId : null;
+            var curCh = curEp is not null ? s.ChannelIndex : -1;
+            var (snapEp, snapCh) = _savedSlotsSnapshot[i];
+
+            if (!string.Equals(curEp, snapEp, StringComparison.OrdinalIgnoreCase) || curCh != snapCh)
+            {
+                dirty = true;
+                break;
+            }
+        }
+
+        HasUnsavedLayoutChanges = dirty;
+        UpdateSaveButtonMetadata();
+    }
+
+    private void UpdateSaveButtonMetadata()
+    {
+        if (RequiresNewPresetNameOnSave)
+        {
+            SaveLayoutButtonText = "💾 另存整合";
+            SaveLayoutButtonToolTip = "偵測到基本站點已加入其他站點畫面，點擊輸入名稱並儲存為多點整合站點";
+        }
+        else if (!string.IsNullOrWhiteSpace(_activeSourceEndpointId))
+        {
+            SaveLayoutButtonText = "💾 儲存位置";
+            SaveLayoutButtonToolTip = "記憶此站點目前的畫面位置與排列順序";
+        }
+        else
+        {
+            SaveLayoutButtonText = "💾 儲存配置";
+            SaveLayoutButtonToolTip = "儲存此多點整合站點的畫面位置與通道配置";
+        }
     }
 
     private void UpdateActiveSiteBanner()

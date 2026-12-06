@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OmniWatch.App.Views.SavePresetNameDialog"
+        Title="OmniWatch — 儲存多點整合站點"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="460"
+        MinWidth="400"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+
+  <Grid RowDefinitions="*,Auto" Margin="20">
+    <StackPanel Spacing="12">
+      <StackPanel Spacing="4">
+        <TextBlock Text="💾 另存為多點整合站點"
+                   FontSize="{DynamicResource FontSizeLg}"
+                   FontWeight="Bold"
+                   Foreground="#F8FAFC" />
+        <TextBlock x:Name="SummaryText"
+                   Text="偵測到目前畫面已加入其他站點通道，請輸入新的整合站點名稱："
+                   FontSize="{DynamicResource FontSizeSm}"
+                   Foreground="#94A3B8"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <StackPanel Spacing="6">
+        <TextBlock Text="整合站點名稱"
+                   FontSize="{DynamicResource FontSizeMd}"
+                   Foreground="#CBD5E1" />
+        <TextBox x:Name="NameInputBox"
+                 Watermark="例如：總部 + 廠區 整合視牆"
+                 FontSize="{DynamicResource FontSizeMd}" />
+      </StackPanel>
+
+      <TextBlock x:Name="ErrorText"
+                 FontSize="{DynamicResource FontSizeSm}"
+                 Foreground="#F87171"
+                 IsVisible="False" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="1"
+                Orientation="Horizontal"
+                HorizontalAlignment="Right"
+                Spacing="8"
+                Margin="0,18,0,0">
+      <Button Content="取消"
+              Classes="tool"
+              MinWidth="80"
+              HorizontalContentAlignment="Center"
+              Padding="12,6"
+              Click="OnCancelClick" />
+      <Button Content="💾 儲存整合"
+              Classes="accent"
+              MinWidth="104"
+              HorizontalContentAlignment="Center"
+              Padding="14,6"
+              Click="OnConfirmClick" />
+    </StackPanel>
+  </Grid>
+</Window>
