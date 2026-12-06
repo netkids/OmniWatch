@@ -157,7 +157,22 @@ dahua/
 - [ ] **必須為 Windows 64-bit (`x64`) DLL**：32 位元 (`x86` / `Win32`) DLL 無法載入至 64 位元 .NET 10 行程
 - [ ] **海康 `HCNetSDKCom\` 不可遺漏**：少了 `HCPreview.dll`／`HCPlayBack.dll` 會導致登入成功但無法出畫面
 - [ ] **密碼錯誤防鎖帳保護**：海康回報 `1`（帳密錯）／`153`（帳號遭主機鎖定）、大華回報 `1`/`7`、雄邁回報 `203`/`205` 時，OmniWatch 會立即停止自動重試並顯示明確提示（若先前已遭鎖定，更正密碼後請等待 NVR 30 分鐘自動解鎖或重開主機）
-- [ ] **無公網 IP（純序列號雲端 P2P）備註**：海康螢石雲／Hik-Connect（需開發者 AppKey + AccessToken）與大華 DMSS P2P（需私有 `svrKey`）皆受原廠雲端封閉授權限制；若現場位於 4G／NAT 後方，建議以 Tailscale / ZeroTier / FRP / WireGuard 建立輕量內網通道帶回 `8000` / `37777` / `34567`，即可全品牌統一納入 OmniWatch 監看與 AI 辨識
+
+---
+
+### 🔑 海康／大華／雄邁 序列號（雲端 P2P）整合與部署說明（交付官方／合作夥伴用）
+
+與 `TUTK Kalay P2P` 相同，**海康、大華、雄邁之「純序列號免開埠 P2P 連線」皆屬於原廠封閉雲端授權體系**，公開免費版 SDK 不附帶雲端中繼伺服器金鑰或商用 P2P 標頭檔。若官方或商業合作團隊已取得對應原廠授權，可依下表規格直接於既有架構擴充啟用（底層解封裝與 GPU 硬解管線皆 100% 複用）：
+
+| 品牌 | 序列號格式 | 原廠序列號連線架構 | 需向原廠申請之授權／檔案 | OmniWatch 程式碼擴充接點 |
+| --- | :---: | --- | --- | --- |
+| **海康威視 Hikvision** | 9 碼英數 | **方式 1**：螢石雲／Hik-Connect OpenAPI（`NET_DVR_CreateOpenEzvizUser`）<br>**方式 2**：ISUP 5.0 設備主動註冊（自架中繼） | 螢石開放平台（陸版 `open.ys7.com`）或 Hik-Connect OpenAPI 之 `AppKey` / `AppSecret`、雲端 OAuth `AccessToken` 與設備 6 碼驗證碼；或官方 `HCISUP` x64 SDK | 於 `HikvisionSdkNative.cs` 綁定 `NET_DVR_CreateOpenEzvizUser`（`NET_DVR_OPEN_EZVIZ_USER_LOGIN_INFO.sDeviceID`），取得 `lUserID` 後直接複用 `HikvisionSdkStreamClient` 與 `HikvisionPsDemuxer` |
+| **大華 Dahua / IMOU** | 15 碼英數<br>（如 `8H05232RAJ08C2A`） | **方式 1**：大華 P2P 代理轉發（`P2PDll.dll` → `127.0.0.1:<port>` ＋ `EM_LOGIN_SPEC_CAP_P2P = 19`）<br>**方式 2**：NetSDK 主動註冊（`AutoRegister`） | 向大華技術支援簽約取得商用 **P2P SDK**（含 `P2PDll.dll` / `proxyclientc.h` 標頭檔與雲端中繼 `svrAddress` / `svrPort` / `svrKey`）；主動註冊則直接內建於純 NetSDK | 參照 `TutkTunnelSessionPool.cs` 封裝 `P2PDll` 本機轉發埠，並於 `DahuaSdkNative.cs` 登入模式傳入 `EM_LOGIN_SPEC_CAP_P2P (19)`，其餘串流與回放 100% 複用 `DahuaSdkStreamClient` 與 `DahuaDhavDemuxer` |
+| **雄邁 XMeye / iCSee** | 16 碼英數 | 雄邁開放平台雲端 P2P（`NetSdk` 雲登入） | 向雄邁開放平台申請商用 `UUID`、`AppKey`、`AppSecret`、`MoveCard` 與 Windows x64 雲端 SDK DLL | 取得雲端轉發 Session 後可串接既有 `XMeyeDvripPlaybackClient.cs` 媒體解析器 |
+
+#### 交付前安全與合規原則（比照 TUTK 規範）
+1. **禁止明文交付雲端密鑰**：海康 `AppSecret`／大華 `svrKey`／雄邁 `AppSecret` 應比照 TUTK 透過 **雲端授權 API（[`docs/CLOUD_LICENSE_API.md`](./docs/CLOUD_LICENSE_API.md)）** 動態加密下發，或於編譯期以 `GenerateEmbeddedSecretsTask` 加密內嵌，嚴禁於安裝目錄留存明文金鑰檔。
+2. **跨品牌免雲端授權替代方案（立即可用）**：若現場位於 4G／NAT 後方且不希望綁定各家原廠雲端帳號與流量費，可直接於現場路由器／閘道器建立 **Tailscale / ZeroTier / WireGuard / FRP** 內網通道，將 `8000`（海康）、`37777`（大華）、`34567`（雄邁）、`80`（iCatch）帶回即可全品牌統一納入 OmniWatch 監看與 AI 辨識。
 
 ---
 
