@@ -126,6 +126,41 @@
         </StackPanel>
       </Border>
 
+      <!-- Optional OmniTunnel Cloud-Signaled P2P Tunnel Section (works for ALL 9 protocols!) -->
+      <StackPanel Spacing="6">
+        <CheckBox x:Name="UseOmniTunnelCheck"
+                  Content="🌐 透過 OmniTunnel 自建雲端信令 P2P 穿透（4G / 無固定 IP 免開埠，全品牌通用）"
+                  FontSize="{DynamicResource FontSizeSm}"
+                  Foreground="#38BDF8"
+                  IsCheckedChanged="OnUseOmniTunnelChanged" />
+        <Border x:Name="OmniTunnelPanel"
+                IsVisible="False"
+                Background="#131C2E"
+                BorderBrush="#253652"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10">
+          <StackPanel Spacing="6">
+            <TextBox x:Name="OmniRelayUrlBox"
+                     Watermark="Cloudflare Workers 信令網址（例如 wss://omniwatch-relay.xxx.workers.dev）"
+                     FontSize="{DynamicResource FontSizeSm}" />
+            <Grid ColumnDefinitions="*,8,*">
+              <TextBox Grid.Column="0" x:Name="OmniRelaySiteBox" Watermark="案場碼 SiteCode（例如 FARM-01）" FontSize="{DynamicResource FontSizeSm}" />
+              <TextBox Grid.Column="2" x:Name="OmniRelaySecretBox" PasswordChar="●" Watermark="案場金鑰 SiteSecret（與現場 Agent 一致）" FontSize="{DynamicResource FontSizeSm}" />
+            </Grid>
+            <CheckBox x:Name="OmniRelayDirectOnlyCheck"
+                      IsChecked="True"
+                      Content="僅允許 P2P 點對點直連（禁止走 DO 備援中繼，確保 0 DO 流量費）"
+                      FontSize="{DynamicResource FontSizeXs}"
+                      Foreground="#CBD5E1" />
+            <TextBlock Text="提示：「主機 / IP」請填該監視器在遠端案場內的區網 IP（如 192.168.1.10），連線時會自動優先 UDP 打洞直連。"
+                       FontSize="{DynamicResource FontSizeXs}"
+                       Foreground="#64748B"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
       <CheckBox x:Name="AllowDragCheck" IsChecked="True" Content="此站點快速開啟時允許拖拉調整畫面順序" FontSize="{DynamicResource FontSizeMd}" Foreground="#CBD5E1" Margin="0,2,0,0" />
 
       <TextBlock x:Name="ErrorText" Foreground="#F87171" FontSize="{DynamicResource FontSizeSm}" IsVisible="False" />

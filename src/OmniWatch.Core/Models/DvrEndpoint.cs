@@ -76,6 +76,31 @@ public sealed partial class DvrEndpoint
     /// </summary>
     public string? EzvizAccessToken { get; set; }
 
+    /// <summary>
+    /// Optional OmniTunnel Cloudflare Workers DO signaling URL (e.g. wss://omniwatch-relay.xxx.workers.dev).
+    /// </summary>
+    public string? OmniRelayUrl { get; set; }
+
+    /// <summary>
+    /// Optional OmniTunnel site code matching the remote OmniWatch.Agent (e.g. FARM-01).
+    /// </summary>
+    public string? OmniRelaySiteCode { get; set; }
+
+    /// <summary>
+    /// Optional shared secret for E2EE AES-256-GCM key derivation and DO authentication.
+    /// </summary>
+    public string? OmniRelaySecret { get; set; }
+
+    /// <summary>
+    /// When true (default), strictly requires direct UDP hole-punched P2P and refuses falling back to Cloudflare DO WebSocket relay ($0 DO media traffic guarantee).
+    /// </summary>
+    public bool OmniRelayDirectOnly { get; set; } = true;
+
+    public bool UsesOmniTunnel =>
+        !string.IsNullOrWhiteSpace(OmniRelayUrl) &&
+        !string.IsNullOrWhiteSpace(OmniRelaySiteCode) &&
+        !string.IsNullOrWhiteSpace(OmniRelaySecret);
+
     public string DisplayLabel =>
         !string.IsNullOrWhiteSpace(Alias) ? Alias :
         !string.IsNullOrWhiteSpace(Name) ? Name :

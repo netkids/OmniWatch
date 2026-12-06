@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/OmniWatch.Core/OmniWatch.Core.csproj" />
+    <Project Path="src/OmniWatch.Tunnel/OmniWatch.Tunnel.csproj" />
     <Project Path="src/OmniWatch.Protocols/OmniWatch.Protocols.csproj" />
     <Project Path="src/OmniWatch.Media/OmniWatch.Media.csproj" />
     <Project Path="src/OmniWatch.AI/OmniWatch.AI.csproj" />
     <Project Path="src/OmniWatch.App/OmniWatch.App.csproj" />
+    <Project Path="src/OmniWatch.Agent/OmniWatch.Agent.csproj" />
   </Folder>
 </Solution>

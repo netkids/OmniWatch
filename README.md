@@ -28,6 +28,9 @@
 | 專案 | 職責說明 |
 | --- | --- |
 | `src/OmniWatch.Core` | 端點模型（`DvrEndpoint`）、視牆設定（`OmniWatchConfig`）、串流抽象介面（`IDvrStreamClient`）、多端點協調器（`MultiDvrStreamCoordinator`） |
+| `src/OmniWatch.Tunnel` | 自建 **OmniTunnel 雲端信令 P2P 穿透引擎**：純 C# RFC 5389 STUN、AES-256-GCM 端對端加密、UDP 打洞、可靠滑動視窗多路複用（Reliable UDP Mux）、E2EE DO 備援與連線池 |
+| `src/OmniWatch.Agent` | 跨平台輕量現場穿透代理程式（Windows / Linux / ARM64 / Docker），無固定 IP／4G 案場一條通道帶出全區網監視器 |
+| `relay/cloudflare-worker` | Cloudflare Workers ＋ Durable Objects WebSocket Hibernation 信令伺服器（待機近零計費、防偽雜湊驗證與 E2EE 備援） |
 | `src/OmniWatch.Protocols` | 多品牌協定層與 5 協定區網雷達探索（ONVIF 3702 / 海康 SADP 37020 / 大華 DHIP 37810 / 雄邁 34569 / SSDP UPnP）：支援 iCatch / 小可取 HTTP CGI（含回放）、ONVIF Profile S/G（主子碼流與遠端回放，相容晶睿/昇銳/馥鴻/廣佑/環名）、海康威視（RTSP ＋ 8000 埠 HCNetSDK Drop-In，含回放）、大華（RTSP ＋ 37777 埠 NetSDK Drop-In，含回放）、雄邁 XMeye（純 C# 免 DLL TCP 34567 即時串流＋遠端回放，並支援 RTSP）、宇視 UNV（RTSP 含回放）、HLS/HTTP-FLV、與官方 TUTK P2P 擴充層 |
 | `src/OmniWatch.Media` | FFmpeg 8.1 LGPL 動態載入、D3D11VA 硬體解碼、語音降噪 DSP、即時音訊播放、雙軌 MP4 錄影與 10 秒預錄緩衝器 |
 | `src/OmniWatch.AI` | ONNX Runtime DirectML 推論（YOLOX-S + PP-OCRv3）、台灣車牌解析與排行、4 點 Homography 影像清晰化、遠端回放掃描、SQLite 事件庫與去重引擎 |
@@ -172,7 +175,9 @@ dahua/
 
 #### 交付前安全與合規原則（比照 TUTK 規範）
 1. **禁止明文交付雲端密鑰**：海康 `AppSecret`／大華 `svrKey`／雄邁 `AppSecret` 應比照 TUTK 透過 **雲端授權 API（[`docs/CLOUD_LICENSE_API.md`](./docs/CLOUD_LICENSE_API.md)）** 動態加密下發，或於編譯期以 `GenerateEmbeddedSecretsTask` 加密內嵌，嚴禁於安裝目錄留存明文金鑰檔。
-2. **跨品牌免雲端授權替代方案（立即可用）**：若現場位於 4G／NAT 後方且不希望綁定各家原廠雲端帳號與流量費，可直接於現場路由器／閘道器建立 **Tailscale / ZeroTier / WireGuard / FRP** 內網通道，將 `8000`（海康）、`37777`（大華）、`34567`（雄邁）、`80`（iCatch）帶回即可全品牌統一納入 OmniWatch 監看與 AI 辨識。
+2. **跨品牌免雲端授權替代方案（立即可用）**：
+   - **OmniWatch 原生內建 OmniTunnel（推薦・觀看端零安裝）**：使用本專案附帶的 Cloudflare Workers + DO 休眠信令伺服器（`relay/cloudflare-worker`）搭配現場輕量 `OmniWatch.Agent`，優先進行 **UDP 打洞點對點直連（0 DO 流量費）**，嚴格 4G NAT 自動備援 E2EE 中繼，全 9 大品牌免開埠直接進 OmniWatch！完整部署見 **[`docs/OMNITUNNEL_P2P_GUIDE.md`](./docs/OMNITUNNEL_P2P_GUIDE.md)**。
+   - 亦可於現場路由器／閘道器建立 **Tailscale / NetBird / WireGuard / FRP** 內網通道帶回 `8000` / `37777` / `34567` / `80`。
 
 ---
 

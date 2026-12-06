@@ -14,9 +14,11 @@ using OmniWatch.Protocols.Dahua;
 using OmniWatch.Protocols.Hikvision;
 using OmniWatch.Protocols.ICatch;
 using OmniWatch.Protocols.Licensing;
+using OmniWatch.Protocols.OmniTunnel;
 using OmniWatch.Protocols.Onvif;
 using OmniWatch.Protocols.Tutk;
 using OmniWatch.Protocols.Vendors;
+using OmniWatch.Tunnel;
 
 namespace OmniWatch.App.ViewModels;
 
@@ -466,7 +468,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         _ => Stretch.Fill
     };
 
-    private static IDvrStreamClient CreateProtocolClient(DvrProtocolType protocol) => protocol switch
+    private static IDvrStreamClient CreateProtocolClient(DvrProtocolType protocol) =>
+        new OmniTunnelStreamClientWrapper(CreateBaseProtocolClient(protocol));
+
+    private static IDvrStreamClient CreateBaseProtocolClient(DvrProtocolType protocol) => protocol switch
     {
         DvrProtocolType.ICatchHttp => new ICatchHttpStreamClient(),
         DvrProtocolType.TutkP2p => new TutkP2pTunnelStreamClient(),
@@ -2347,6 +2352,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         await _coordinator.DisposeAsync();
         foreach (var slot in AllSlots)
             await slot.DisposeAsync();
+        await OmniTunnelSessionPool.ShutdownAllAsync();
         TutkTunnelSessionPool.ShutdownAll();
         TutkNativeLibrary.Shutdown();
         HikvisionSdkNative.Shutdown();

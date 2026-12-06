@@ -54,6 +54,12 @@ public partial class EndpointDialog : Window
         EzvizTokenBox.Text = endpoint.EzvizAccessToken;
         EzvizServerBox.Text = endpoint.EzvizServerAddress;
         EzvizAppIdBox.Text = endpoint.EzvizAppId;
+        UseOmniTunnelCheck.IsChecked = endpoint.UsesOmniTunnel;
+        OmniRelayUrlBox.Text = endpoint.OmniRelayUrl;
+        OmniRelaySiteBox.Text = endpoint.OmniRelaySiteCode;
+        OmniRelaySecretBox.Text = endpoint.OmniRelaySecret;
+        OmniRelayDirectOnlyCheck.IsChecked = endpoint.UsesOmniTunnel ? endpoint.OmniRelayDirectOnly : true;
+        OmniTunnelPanel.IsVisible = endpoint.UsesOmniTunnel;
 
         UpdateProtocolHints(autoFillPort: false);
         _suppressProtocolPortAutoFill = false;
@@ -85,6 +91,12 @@ public partial class EndpointDialog : Window
     private void OnProtocolSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         UpdateProtocolHints(autoFillPort: !_suppressProtocolPortAutoFill);
+    }
+
+    private void OnUseOmniTunnelChanged(object? sender, RoutedEventArgs e)
+    {
+        if (OmniTunnelPanel is not null)
+            OmniTunnelPanel.IsVisible = UseOmniTunnelCheck.IsChecked == true;
     }
 
     private void UpdateProtocolHints(bool autoFillPort)
@@ -274,6 +286,30 @@ public partial class EndpointDialog : Window
         _target.EzvizAppId = proto == DvrProtocolType.Hikvision && !string.IsNullOrWhiteSpace(EzvizAppIdBox.Text)
             ? EzvizAppIdBox.Text.Trim()
             : null;
+
+        if (UseOmniTunnelCheck.IsChecked == true)
+        {
+            var rUrl = OmniRelayUrlBox.Text?.Trim();
+            var rSite = OmniRelaySiteBox.Text?.Trim().ToUpperInvariant();
+            var rSec = OmniRelaySecretBox.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(rUrl) || string.IsNullOrWhiteSpace(rSite) || string.IsNullOrWhiteSpace(rSec))
+            {
+                ErrorText.Text = "啟用 OmniTunnel P2P 時，請完整填寫信令網址、案場碼與案場金鑰。";
+                ErrorText.IsVisible = true;
+                return;
+            }
+            _target.OmniRelayUrl = rUrl;
+            _target.OmniRelaySiteCode = rSite;
+            _target.OmniRelaySecret = rSec;
+            _target.OmniRelayDirectOnly = OmniRelayDirectOnlyCheck.IsChecked == true;
+        }
+        else
+        {
+            _target.OmniRelayUrl = null;
+            _target.OmniRelaySiteCode = null;
+            _target.OmniRelaySecret = null;
+            _target.OmniRelayDirectOnly = true;
+        }
 
         Result = _target;
         Close();

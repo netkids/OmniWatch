@@ -1,0 +1,16 @@
+{
+  "name": "omniwatch-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OmniWatch P2P Signaling & Fallback Relay on Cloudflare Workers + Durable Objects (WebSocket Hibernation API)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.7.0",
+    "wrangler": "^3.100.0"
+  }
+}

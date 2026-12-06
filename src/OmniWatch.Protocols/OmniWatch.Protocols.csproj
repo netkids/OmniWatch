@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OmniWatch.Core\OmniWatch.Core.csproj" />
+    <ProjectReference Include="..\OmniWatch.Tunnel\OmniWatch.Tunnel.csproj" />
   </ItemGroup>
 
   <ItemGroup>

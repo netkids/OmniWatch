@@ -1,0 +1,20 @@
+name = "omniwatch-relay"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "SITE_ROOMS", class_name = "SiteRelayRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SiteRelayRoom"]
+
+[vars]
+# Default "false": P2P direct UDP only (guaranteed $0 DO media traffic). Set to "true" to enable E2EE DO fallback relay.
+ALLOW_RELAY_FALLBACK = "false"
+
+# Optional: configure a global admin/master secret via:
+#   wrangler secret put RELAY_MASTER_SECRET
+# Individual sites authenticate with their own SHA-256(siteCode + ":" + siteSecret) token.

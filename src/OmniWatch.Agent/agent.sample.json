@@ -1,0 +1,12 @@
+{
+  "signalUrl": "wss://omniwatch-relay.your-subdomain.workers.dev",
+  "siteCode": "FARM-01",
+  "siteSecret": "Replace-With-Strong-Random-Secret-32Chars",
+  "allowPrivateLan": true,
+  "allowRelayFallback": false,
+  "allowedTargets": [
+    "192.168.1.10:8000",
+    "192.168.1.20:37777",
+    "192.168.1.30:34567"
+  ]
+}
