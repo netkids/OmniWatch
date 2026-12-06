@@ -1,0 +1,191 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OmniWatch.App.ViewModels"
+        x:Class="OmniWatch.App.Views.SettingsDialog"
+        x:DataType="vm:MainWindowViewModel"
+        Title="OmniWatch — 系統設定"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="560"
+        MinWidth="480"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+
+  <Grid RowDefinitions="*,Auto" Margin="20">
+    <StackPanel Spacing="14">
+      <!-- Header -->
+      <StackPanel Spacing="3">
+        <TextBlock Text="⚙ 系統與介面設定"
+                   FontSize="{DynamicResource FontSizeLg}"
+                   FontWeight="Bold"
+                   Foreground="#F8FAFC" />
+        <TextBlock Text="調整視牆顯示、音訊降噪、錄影資料夾、站點匯入與雲端授權管理（變更即時生效並自動儲存）。"
+                   FontSize="{DynamicResource FontSizeSm}"
+                   Foreground="#94A3B8"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- Section 1: Display & Layout -->
+      <Border Background="#131C2E"
+              BorderBrush="#24344D"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="14">
+        <StackPanel Spacing="10">
+          <TextBlock Text="畫面與介面顯示"
+                     FontSize="{DynamicResource FontSizeMd}"
+                     FontWeight="SemiBold"
+                     Foreground="#38BDF8" />
+
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
+            <!-- Stretch Mode -->
+            <StackPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+              <TextBlock Text="畫面比例模式" Foreground="#F1F5F9" FontSize="{DynamicResource FontSizeMd}" />
+              <TextBlock Text="切換填滿格線無黑邊或維持原始長寬比" Foreground="#64748B" FontSize="{DynamicResource FontSizeXs}" />
+            </StackPanel>
+            <Button Grid.Row="0" Grid.Column="1"
+                    Content="{Binding StretchModeButtonText}"
+                    Classes="tool"
+                    MinWidth="128"
+                    HorizontalContentAlignment="Center"
+                    Padding="10,5"
+                    Command="{Binding ToggleStretchModeCommand}" />
+
+            <!-- Font Scale -->
+            <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+              <TextBlock Text="介面文字大小" Foreground="#F1F5F9" FontSize="{DynamicResource FontSizeMd}" />
+              <TextBlock Text="依螢幕解析度循環切換：小 / 中 / 大" Foreground="#64748B" FontSize="{DynamicResource FontSizeXs}" />
+            </StackPanel>
+            <Button Grid.Row="1" Grid.Column="1"
+                    Content="{Binding FontScaleButtonText}"
+                    Classes="tool"
+                    MinWidth="128"
+                    HorizontalContentAlignment="Center"
+                    Padding="10,5"
+                    Command="{Binding CycleFontScaleCommand}" />
+
+            <!-- Sidebar Position -->
+            <StackPanel Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+              <TextBlock Text="站點清單位置" Foreground="#F1F5F9" FontSize="{DynamicResource FontSizeMd}" />
+              <TextBlock Text="切換站點清單靠左或靠右（全螢幕邊緣感應同步）" Foreground="#64748B" FontSize="{DynamicResource FontSizeXs}" />
+            </StackPanel>
+            <Button Grid.Row="2" Grid.Column="1"
+                    Content="{Binding SidebarPositionButtonText}"
+                    Classes="tool"
+                    MinWidth="128"
+                    HorizontalContentAlignment="Center"
+                    Padding="10,5"
+                    Command="{Binding ToggleSidebarPositionCommand}" />
+          </Grid>
+
+          <Border Height="1" Background="#1E293B" Margin="0,2" />
+
+          <CheckBox IsChecked="{Binding ShowOverlayInfo}"
+                    Content="顯示畫面資訊列（通道標題、解析度與即時 FPS）"
+                    FontSize="{DynamicResource FontSizeMd}"
+                    Foreground="#E2E8F0" />
+        </StackPanel>
+      </Border>
+
+      <!-- Section 2: Audio -->
+      <Border Background="#131C2E"
+              BorderBrush="#24344D"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="14">
+        <StackPanel Spacing="8">
+          <TextBlock Text="音訊處理"
+                     FontSize="{DynamicResource FontSizeMd}"
+                     FontWeight="SemiBold"
+                     Foreground="#38BDF8" />
+          <CheckBox IsChecked="{Binding EnableAudioNoiseReduction}"
+                    Content="啟用語音降噪（過濾 60Hz 電源哼聲、高頻嘶嘶聲與背景底噪）"
+                    FontSize="{DynamicResource FontSizeMd}"
+                    Foreground="#E2E8F0" />
+          <TextBlock Text="同步套用於即時監聽喇叭輸出、手動 MP4 錄影與 AI 10 秒預錄事件錄影。"
+                     FontSize="{DynamicResource FontSizeXs}"
+                     Foreground="#64748B"
+                     Margin="26,0,0,0" />
+        </StackPanel>
+      </Border>
+
+      <!-- Section 3: Storage, Import/Export & Licensing -->
+      <Border Background="#131C2E"
+              BorderBrush="#24344D"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="14">
+        <StackPanel Spacing="10">
+          <TextBlock Text="站點匯入／匯出、檔案與授權管理"
+                     FontSize="{DynamicResource FontSizeMd}"
+                     FontWeight="SemiBold"
+                     Foreground="#38BDF8" />
+
+          <!-- Row 1: Cross-PC Export / Import -->
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Button Grid.Column="0"
+                    Content="📤 匯出站點 (.json)"
+                    ToolTip.Tip="將所有 DVR 站點與多點整合視牆組合匯出成備份檔，可供其他電腦直接還原"
+                    Classes="accent"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="10,7"
+                    Click="OnExportSitesClick" />
+            <Button Grid.Column="1"
+                    Content="📥 匯入檔案 (.json / .xml)"
+                    ToolTip.Tip="選擇 OmniWatch 備份檔 (.json / config.json) 或 iWatchDVR.xml 合併匯入站點"
+                    Classes="tool"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="10,7"
+                    Click="OnImportFileClick" />
+          </Grid>
+
+          <!-- Row 2: Legacy Auto-Scan, Folder, License -->
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+            <Button Grid.Column="0"
+                    Content="🔄 偵測 iWatchDVR"
+                    ToolTip.Tip="自動掃描本機 %APPDATA% 舊版原廠或 OEM 貼牌 iWatchDVR.xml 並匯入"
+                    Classes="tool"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8,7"
+                    Command="{Binding ImportFromIWatchDvrCommand}" />
+            <Button Grid.Column="1"
+                    Content="📁 錄影夾"
+                    ToolTip.Tip="開啟截圖 (Snapshots) 與錄影 (Records) 儲存資料夾"
+                    Classes="tool"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8,7"
+                    Command="{Binding OpenMediaFolderCommand}" />
+            <Button Grid.Column="2"
+                    Content="🔑 授權管理"
+                    ToolTip.Tip="管理雲端授權啟用碼、機器碼與官方 TUTK 金鑰下發狀態"
+                    Classes="tool"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8,7"
+                    Click="OnOpenLicenseClick" />
+          </Grid>
+
+          <TextBlock Text="{Binding ActivityStatusText}"
+                     FontSize="{DynamicResource FontSizeXs}"
+                     Foreground="#94A3B8"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- Footer -->
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button Content="完成"
+              Classes="accent"
+              MinWidth="92"
+              HorizontalContentAlignment="Center"
+              Padding="14,6"
+              Click="OnCloseClick" />
+    </StackPanel>
+  </Grid>
+</Window>

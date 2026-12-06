@@ -9,8 +9,17 @@ public sealed class AppConfigStore
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
     };
+
+    public sealed class SiteBackupPackage
+    {
+        public string Format { get; set; } = "OmniWatch.SiteBackup.v1";
+        public DateTime ExportedAtUtc { get; set; } = DateTime.UtcNow;
+        public List<DvrEndpoint> Endpoints { get; set; } = [];
+        public List<LayoutPreset> Presets { get; set; } = [];
+    }
 
     public string ConfigDirectory { get; }
     public string ConfigFilePath { get; }
@@ -69,12 +78,89 @@ public sealed class AppConfigStore
             "iWatchDVR.xml");
 
     /// <summary>
+    /// Searches the standard iWatchDVR AppData GUID path first, then falls back to scanning any
+    /// OEM-branded sibling directory under %APPDATA%\*\preference\iWatchDVR.xml.
+    /// </summary>
+    public static string? FindIWatchDvrXmlPath()
+    {
+        var primary = GetDefaultIWatchDvrXmlPath();
+        if (File.Exists(primary))
+            return primary;
+
+        try
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (!Directory.Exists(appData))
+                return null;
+
+            foreach (var dir in Directory.EnumerateDirectories(appData))
+            {
+                var candidate = Path.Combine(dir, "preference", "iWatchDVR.xml");
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+        catch
+        {
+            // Ignore unreadable AppData subdirectories
+        }
+
+        return null;
+    }
+
+    public static void ExportSiteBackup(string filePath, OmniWatchConfig config)
+    {
+        var dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+            Directory.CreateDirectory(dir);
+
+        var pkg = new SiteBackupPackage
+        {
+            ExportedAtUtc = DateTime.UtcNow,
+            Endpoints = config.Endpoints,
+            Presets = config.Presets
+        };
+        var json = JsonSerializer.Serialize(pkg, JsonOptions);
+        File.WriteAllText(filePath, json);
+    }
+
+    public static SiteBackupPackage ImportFromFile(string filePath)
+    {
+        if (!File.Exists(filePath))
+            return new SiteBackupPackage();
+
+        var ext = Path.GetExtension(filePath);
+        if (string.Equals(ext, ".xml", StringComparison.OrdinalIgnoreCase))
+        {
+            return new SiteBackupPackage
+            {
+                Endpoints = ImportFromIWatchDvrXml(filePath)
+            };
+        }
+
+        var json = File.ReadAllText(filePath);
+        var pkg = JsonSerializer.Deserialize<SiteBackupPackage>(json, JsonOptions) ?? new SiteBackupPackage();
+        foreach (var ep in pkg.Endpoints)
+        {
+            if (ep.LastSelectedGridMode.HasValue)
+                ep.LastSelectedGridMode = GridLayoutHelper.Normalize(ep.LastSelectedGridMode.Value);
+        }
+        foreach (var p in pkg.Presets)
+        {
+            p.GridMode = GridLayoutHelper.Normalize(p.GridMode);
+            if (p.LastSelectedGridMode.HasValue)
+                p.LastSelectedGridMode = GridLayoutHelper.Normalize(p.LastSelectedGridMode.Value);
+        }
+        return pkg;
+    }
+
+    /// <summary>
     /// Reads connection list from legacy iWatchDVR.xml (read-only) without modifying the source file.
     /// </summary>
     public static List<DvrEndpoint> ImportFromIWatchDvrXml(string? xmlPath = null)
     {
-        var path = xmlPath ?? GetDefaultIWatchDvrXmlPath();
-        if (!File.Exists(path))
+        var path = xmlPath ?? FindIWatchDvrXmlPath();
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return [];
 
         var doc = XDocument.Load(path);

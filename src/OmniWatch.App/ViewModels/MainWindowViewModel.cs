@@ -468,9 +468,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             _ = Task.Run(() => _cloudLicenseClient.FetchAndApplyAsync());
         }
 
-        if (!_config.AutoPlayOnStartup || !_config.WasPlayingOnLastClose)
-            return;
-
         var hasAssigned = AllSlots.Take(VisibleSlotCount).Any(s => s.IsAssigned);
         if (!hasAssigned)
             return;
@@ -1232,34 +1229,139 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand]
     public void ImportFromIWatchDvr()
     {
-        var imported = AppConfigStore.ImportFromIWatchDvrXml();
-        if (imported.Count == 0)
+        var xmlPath = AppConfigStore.FindIWatchDvrXmlPath();
+        if (string.IsNullOrWhiteSpace(xmlPath))
         {
-            ActivityStatusText = "找不到既有 iWatchDVR.xml 或檔案內無連線紀錄";
+            ActivityStatusText = "找不到既有 iWatchDVR.xml（已搜尋原廠與 OEM 路徑），請改用「匯入檔案」手動挑選";
             return;
         }
 
-        var added = 0;
-        foreach (var ep in imported)
-        {
-            var exists = _config.Endpoints.Any(x =>
-                string.Equals(x.Host, ep.Host, StringComparison.OrdinalIgnoreCase) &&
-                x.Port == ep.Port &&
-                string.Equals(x.Username, ep.Username, StringComparison.OrdinalIgnoreCase));
+        ImportSitesFromFile(xmlPath);
+    }
 
-            if (!exists)
+    public void ExportSitesToFile(string filePath)
+    {
+        try
+        {
+            AppConfigStore.ExportSiteBackup(filePath, _config);
+            ActivityStatusText = $"✅ 已匯出 {_config.Endpoints.Count} 台站點與 {_config.Presets.Count} 組多點整合視牆至：{Path.GetFileName(filePath)}";
+        }
+        catch (Exception ex)
+        {
+            ActivityStatusText = $"匯出失敗：{ex.Message}";
+        }
+    }
+
+    public void ImportSitesFromFile(string filePath)
+    {
+        try
+        {
+            var pkg = AppConfigStore.ImportFromFile(filePath);
+            if (pkg.Endpoints.Count == 0 && pkg.Presets.Count == 0)
             {
+                ActivityStatusText = $"檔案內無可匯入的站點或視牆資料：{Path.GetFileName(filePath)}";
+                return;
+            }
+
+            var idMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var addedEndpoints = 0;
+
+            foreach (var ep in pkg.Endpoints)
+            {
+                if (string.IsNullOrWhiteSpace(ep.Host))
+                    continue;
+
+                var oldId = ep.Id;
+                var existing = _config.Endpoints.FirstOrDefault(x =>
+                    string.Equals(x.Host, ep.Host, StringComparison.OrdinalIgnoreCase) &&
+                    x.Port == ep.Port &&
+                    string.Equals(x.Username, ep.Username, StringComparison.OrdinalIgnoreCase));
+
+                if (existing is not null)
+                {
+                    if (!string.IsNullOrWhiteSpace(oldId))
+                        idMap[oldId] = existing.Id;
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(ep.Id) || _config.Endpoints.Any(x => x.Id == ep.Id))
+                    ep.Id = Guid.NewGuid().ToString("N");
+
+                if (!string.IsNullOrWhiteSpace(oldId))
+                    idMap[oldId] = ep.Id;
+
                 _config.Endpoints.Add(ep);
                 Endpoints.Add(new DvrEndpointItemViewModel(ep));
-                added++;
+                addedEndpoints++;
+            }
+
+            var addedPresets = 0;
+            foreach (var p in pkg.Presets)
+            {
+                if (p.Slots.Count == 0)
+                    continue;
+
+                // Remap slot EndpointIds to matched/imported endpoints on this machine
+                var remappedSlots = new List<LayoutSlotAssignment>();
+                foreach (var s in p.Slots)
+                {
+                    var targetEpId = idMap.TryGetValue(s.EndpointId, out var mapped) ? mapped : s.EndpointId;
+                    if (_config.Endpoints.Any(e => e.Id == targetEpId))
+                    {
+                        remappedSlots.Add(new LayoutSlotAssignment
+                        {
+                            SlotIndex = s.SlotIndex,
+                            EndpointId = targetEpId,
+                            ChannelIndex = s.ChannelIndex
+                        });
+                    }
+                }
+
+                if (remappedSlots.Count == 0)
+                    continue;
+
+                var duplicatePreset = _config.Presets.Any(existing =>
+                    string.Equals(existing.Name, p.Name, StringComparison.OrdinalIgnoreCase) &&
+                    existing.Slots.Count == remappedSlots.Count);
+                if (duplicatePreset)
+                    continue;
+
+                var importedPreset = new LayoutPreset
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = p.Name,
+                    GridMode = GridLayoutHelper.Normalize(p.GridMode),
+                    LastSelectedGridMode = p.LastSelectedGridMode.HasValue
+                        ? GridLayoutHelper.Normalize(p.LastSelectedGridMode.Value)
+                        : null,
+                    AllowDragReorder = p.AllowDragReorder,
+                    AutoFitGrid = p.AutoFitGrid,
+                    Slots = remappedSlots
+                };
+
+                _config.Presets.Add(importedPreset);
+                Presets.Add(importedPreset);
+                addedPresets++;
+            }
+
+            _coordinator.UpdateEndpoints(_config.Endpoints);
+            SaveConfigSafe();
+
+            if (addedEndpoints > 0 || addedPresets > 0)
+            {
+                ActivityStatusText = addedPresets > 0
+                    ? $"✅ 已從 {Path.GetFileName(filePath)} 匯入 {addedEndpoints} 台站點與 {addedPresets} 組整合視牆"
+                    : $"✅ 已從 {Path.GetFileName(filePath)} 匯入 {addedEndpoints} 台 DVR 端點（共偵測 {pkg.Endpoints.Count} 筆）";
+            }
+            else
+            {
+                ActivityStatusText = $"{Path.GetFileName(filePath)} 內之 {pkg.Endpoints.Count} 筆端點皆已存在清單中";
             }
         }
-
-        _coordinator.UpdateEndpoints(_config.Endpoints);
-        SaveConfigSafe();
-        ActivityStatusText = added > 0
-            ? $"已從 iWatchDVR.xml 匯入 {added} 台 DVR 端點（共偵測 {imported.Count} 筆）"
-            : $"iWatchDVR.xml 內 {imported.Count} 筆端點皆已存在清單中";
+        catch (Exception ex)
+        {
+            ActivityStatusText = $"匯入失敗：{ex.Message}";
+        }
     }
 
     public void AddOrUpdateEndpoint(DvrEndpoint endpoint, bool isNew)
@@ -1281,6 +1383,85 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
         _coordinator.UpdateEndpoints(_config.Endpoints);
         SaveConfigSafe();
+    }
+
+    public void MoveEndpoint(DvrEndpointItemViewModel source, DvrEndpointItemViewModel target, bool insertAfter)
+    {
+        if (ReferenceEquals(source, target))
+            return;
+
+        var oldIndex = Endpoints.IndexOf(source);
+        var targetIndex = Endpoints.IndexOf(target);
+        if (oldIndex < 0 || targetIndex < 0)
+            return;
+
+        var newIndex = insertAfter ? targetIndex + 1 : targetIndex;
+        if (oldIndex < newIndex)
+            newIndex--;
+
+        newIndex = Math.Clamp(newIndex, 0, Endpoints.Count - 1);
+        MoveEndpointByIndex(oldIndex, newIndex);
+    }
+
+    public void MoveEndpointByIndex(int oldIndex, int newIndex)
+    {
+        if (oldIndex < 0 || oldIndex >= Endpoints.Count)
+            return;
+        newIndex = Math.Clamp(newIndex, 0, Endpoints.Count - 1);
+        if (oldIndex == newIndex)
+            return;
+
+        var source = Endpoints[oldIndex];
+        Endpoints.Move(oldIndex, newIndex);
+        var cfgIndex = _config.Endpoints.IndexOf(source.Endpoint);
+        if (cfgIndex >= 0)
+        {
+            _config.Endpoints.RemoveAt(cfgIndex);
+            _config.Endpoints.Insert(Math.Clamp(newIndex, 0, _config.Endpoints.Count), source.Endpoint);
+        }
+
+        _coordinator.UpdateEndpoints(_config.Endpoints);
+        SaveConfigSafe();
+        ActivityStatusText = $"已調整站點順序：{source.Title}";
+    }
+
+    public void MovePreset(LayoutPreset source, LayoutPreset target, bool insertAfter)
+    {
+        if (ReferenceEquals(source, target))
+            return;
+
+        var oldIndex = Presets.IndexOf(source);
+        var targetIndex = Presets.IndexOf(target);
+        if (oldIndex < 0 || targetIndex < 0)
+            return;
+
+        var newIndex = insertAfter ? targetIndex + 1 : targetIndex;
+        if (oldIndex < newIndex)
+            newIndex--;
+
+        newIndex = Math.Clamp(newIndex, 0, Presets.Count - 1);
+        MovePresetByIndex(oldIndex, newIndex);
+    }
+
+    public void MovePresetByIndex(int oldIndex, int newIndex)
+    {
+        if (oldIndex < 0 || oldIndex >= Presets.Count)
+            return;
+        newIndex = Math.Clamp(newIndex, 0, Presets.Count - 1);
+        if (oldIndex == newIndex)
+            return;
+
+        var source = Presets[oldIndex];
+        Presets.Move(oldIndex, newIndex);
+        var cfgIndex = _config.Presets.IndexOf(source);
+        if (cfgIndex >= 0)
+        {
+            _config.Presets.RemoveAt(cfgIndex);
+            _config.Presets.Insert(Math.Clamp(newIndex, 0, _config.Presets.Count), source);
+        }
+
+        SaveConfigSafe();
+        ActivityStatusText = $"已調整整合視牆順序：{source.Name}";
     }
 
     public async Task DeleteEndpointAsync(DvrEndpointItemViewModel epVm)

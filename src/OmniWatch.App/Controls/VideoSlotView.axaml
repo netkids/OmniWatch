@@ -3,8 +3,7 @@
              xmlns:vm="using:OmniWatch.App.ViewModels"
              xmlns:controls="using:OmniWatch.App.Controls"
              x:Class="OmniWatch.App.Controls.VideoSlotView"
-             x:DataType="vm:VideoSlotViewModel"
-             DragDrop.AllowDrop="True">
+             x:DataType="vm:VideoSlotViewModel">
   <Border x:Name="RootBorder"
           Background="#070A10"
           Margin="1.5"

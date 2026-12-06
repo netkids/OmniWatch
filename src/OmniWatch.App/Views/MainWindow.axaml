@@ -25,62 +25,60 @@
             IsVisible="{Binding ShowTopBar}"
             PointerEntered="OnTopBarPointerEntered"
             PointerExited="OnTopBarPointerExited">
-      <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <!-- Group 1: Brand & Current Site Indicator -->
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,2,14,2">
-          <Image Source="avares://OmniWatch/Assets/omniwatch.png" Width="22" Height="22" VerticalAlignment="Center" />
-          <TextBlock Text="OmniWatch" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
-          <Border Width="1" Height="18" Background="#1E293B" Margin="2,0" />
-          <TextBlock Text="{Binding ActiveSiteBanner}" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
+      <Grid ColumnDefinitions="*,Auto">
+        <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <!-- Group 1: Brand & Current Site Indicator -->
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,2,14,2">
+            <Image Source="avares://OmniWatch/Assets/omniwatch.png" Width="22" Height="22" VerticalAlignment="Center" />
+            <TextBlock Text="OmniWatch" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+            <Border Width="1" Height="18" Background="#1E293B" Margin="2,0" />
+            <TextBlock Text="{Binding ActiveSiteBanner}" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
 
-        <!-- Group 2: Grid Layout Switcher (1 / 4 / 1+5 / 9 / 16 / 25 / 36) -->
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,2,12,2">
-          <Button Content="1" ToolTip.Tip="單畫面 (1×1 自動主碼流)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Single1x1" />
-          <Button Content="4" ToolTip.Tip="4 格 (2×2)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Quad2x2" />
-          <Button Content="1+5" ToolTip.Tip="6 格 (1大主碼流 + 5小子碼流)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Six1Plus5" />
-          <Button Content="9" ToolTip.Tip="9 格 (3×3)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Nine3x3" />
-          <Button Content="16" ToolTip.Tip="16 格 (4×4)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Sixteen4x4" />
-          <Button Content="25" ToolTip.Tip="25 格 (5×5)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="TwentyFive5x5" />
-          <Button Content="36" ToolTip.Tip="36 格 (6×6)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="ThirtySix6x6" />
-        </StackPanel>
+          <!-- Group 2: Grid Layout Switcher (1 / 4 / 1+5 / 9 / 16 / 25 / 36) -->
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,2,12,2">
+            <Button Content="1" ToolTip.Tip="單畫面 (1×1 自動主碼流)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Single1x1" />
+            <Button Content="4" ToolTip.Tip="4 格 (2×2)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Quad2x2" />
+            <Button Content="1+5" ToolTip.Tip="6 格 (1大主碼流 + 5小子碼流)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Six1Plus5" />
+            <Button Content="9" ToolTip.Tip="9 格 (3×3)" Classes="tool" Padding="8,4" Command="{Binding SetLayoutCommand}" CommandParameter="Nine3x3" />
+            <Button Content="16" ToolTip.Tip="16 格 (4×4)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="Sixteen4x4" />
+            <Button Content="25" ToolTip.Tip="25 格 (5×5)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="TwentyFive5x5" />
+            <Button Content="36" ToolTip.Tip="36 格 (6×6)" Classes="tool" Padding="7,4" Command="{Binding SetLayoutCommand}" CommandParameter="ThirtySix6x6" />
+          </StackPanel>
 
-        <!-- Group 3: Display & Layout Preferences -->
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,12,2">
-          <Button Content="{Binding StretchModeButtonText}" Classes="tool" Padding="8,4" Command="{Binding ToggleStretchModeCommand}" />
-          <Button Content="{Binding FontScaleButtonText}" ToolTip.Tip="切換介面文字大小：小 / 中 / 大" Classes="tool" Padding="8,4" Command="{Binding CycleFontScaleCommand}" />
-          <Button Content="{Binding SidebarPositionButtonText}" ToolTip.Tip="切換站點清單顯示於左側或右側（全螢幕感應邊緣同步切換）" Classes="tool" Padding="8,4" Command="{Binding ToggleSidebarPositionCommand}" />
-          <CheckBox IsChecked="{Binding ShowOverlayInfo}" Content="顯示資訊" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="切換是否顯示畫面上方的通道標題與解析度/FPS資訊" />
-          <CheckBox IsChecked="{Binding EnableAudioNoiseReduction}" Content="語音降噪" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="過濾 60Hz 電源哼聲、高頻電流嘶嘶聲與背景靜態底噪（同步套用於播放與 MP4 錄影）" />
-          <CheckBox IsChecked="{Binding EnableAiDetection}" Content="AI 偵測" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="即時偵測人員、車輛與台灣車牌（DirectML GPU 加速）並自動建立可搜尋事件索引" />
-          <CheckBox IsChecked="{Binding EnableAiAutoRecord}" Content="AI 預錄" FontSize="{DynamicResource FontSizeSm}" Foreground="#FBBF24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="偵測到人、車或車牌時，自動從事件發生前 10 秒開始錄成含降噪聲音的 MP4" />
-          <Button Content="🔍 智慧搜尋" ToolTip.Tip="搜尋 AI 偵測到的人員、車輛、台灣車牌，一鍵跳轉遠端回放或匯出 CSV" Classes="tool" Padding="8,4" Click="OnOpenSmartSearchClick" />
-          <Button Content="{Binding FullScreenButtonText}" ToolTip.Tip="全螢幕模式 (F11 / Esc 退出)" Classes="tool" Padding="8,4" Command="{Binding ToggleFullScreenCommand}" />
-        </StackPanel>
+          <!-- Group 3: AI & View Controls -->
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,12,2">
+            <CheckBox IsChecked="{Binding EnableAiDetection}" Content="AI 偵測" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="即時偵測人員、車輛與台灣車牌（DirectML GPU 加速）並自動建立可搜尋事件索引" />
+            <CheckBox IsChecked="{Binding EnableAiAutoRecord}" Content="AI 預錄" FontSize="{DynamicResource FontSizeSm}" Foreground="#FBBF24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="偵測到人、車或車牌時，自動從事件發生前 10 秒開始錄成含降噪聲音的 MP4" />
+            <Button Content="🔍 智慧搜尋" ToolTip.Tip="搜尋 AI 偵測到的人員、車輛、台灣車牌，一鍵跳轉遠端回放或匯出 CSV" Classes="tool" Padding="8,4" Click="OnOpenSmartSearchClick" />
+            <Button Content="{Binding FullScreenButtonText}" ToolTip.Tip="全螢幕模式 (F11 / Esc 退出)" Classes="tool" Padding="8,4" Command="{Binding ToggleFullScreenCommand}" />
+          </StackPanel>
 
-        <!-- Group 4: Playback, AutoPlay & Stream Controls -->
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,0,2">
-          <Button Content="{Binding PlaybackToggleButtonText}" Classes="tool" Padding="8,4" Command="{Binding TogglePlaybackModeCommand}" ToolTip.Tip="依目前站點切換遠端錄影回放（多畫面子碼流 / 單畫面主碼流）" />
-          <CheckBox IsChecked="{Binding AutoPlayOnStartup}" Content="自動播放" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" ToolTip.Tip="下次開啟自動還原上次視牆並播放" />
-          <Button Content="📁 錄影夾" ToolTip.Tip="開啟截圖 (Snapshots) 與錄影 (Records) 儲存資料夾" Classes="tool" Padding="8,4" Command="{Binding OpenMediaFolderCommand}" />
-          <Button Content="匯入" ToolTip.Tip="從 iWatchDVR.xml 匯入站點清單" Classes="tool" Padding="8,4" Command="{Binding ImportFromIWatchDvrCommand}" />
-          <Button Content="🔑 授權" ToolTip.Tip="管理雲端授權啟用碼、機器碼與官方 TUTK 金鑰下發狀態" Classes="tool" Padding="8,4" Click="OnOpenLicenseDialogClick" />
-          <Button Content="▶ 播放" Classes="accent" Padding="10,4" Command="{Binding StartAllCommand}" IsVisible="{Binding !IsPlaying}" />
-          <Button Content="■ 停止" Classes="tool" Padding="10,4" Command="{Binding StopAllCommand}" IsVisible="{Binding IsPlaying}" />
-          <Button Content="✕ 關閉程式"
-                  ToolTip.Tip="關閉 OmniWatch（下次開啟將自動恢復全螢幕）"
-                  Background="#B91C1C"
-                  Foreground="#FFFFFF"
-                  BorderBrush="#F87171"
-                  BorderThickness="1"
-                  CornerRadius="6"
-                  Padding="10,4"
-                  FontSize="{DynamicResource FontSizeMd}"
-                  FontWeight="SemiBold"
-                  IsVisible="{Binding IsFullScreen}"
-                  Click="OnCloseAppClick" />
-        </StackPanel>
-      </WrapPanel>
+          <!-- Group 4: Playback & Settings -->
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,0,2">
+            <Button Content="{Binding PlaybackToggleButtonText}" Classes="tool" Padding="8,4" Command="{Binding TogglePlaybackModeCommand}" ToolTip.Tip="依目前站點切換遠端錄影回放（多畫面子碼流 / 單畫面主碼流）" />
+            <Button Content="⚙ 設定" ToolTip.Tip="畫面比例、字體大小、清單位置、顯示資訊、語音降噪、錄影夾、匯入／匯出與授權管理" Classes="tool" Padding="10,4" Click="OnOpenSettingsDialogClick" />
+          </StackPanel>
+        </WrapPanel>
+
+        <!-- Right-Aligned FullScreen Close Button -->
+        <Button Grid.Column="1"
+                Content="✕ 關閉程式"
+                ToolTip.Tip="關閉 OmniWatch（下次開啟將自動恢復全螢幕）"
+                Background="#B91C1C"
+                Foreground="#FFFFFF"
+                BorderBrush="#F87171"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,4"
+                Margin="12,0,0,0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                FontSize="{DynamicResource FontSizeMd}"
+                FontWeight="SemiBold"
+                IsVisible="{Binding IsFullScreen}"
+                Click="OnCloseAppClick" />
+      </Grid>
     </Border>
 
     <!-- Main Workspace -->
@@ -96,20 +94,21 @@
               IsVisible="{Binding ShowSidebar}"
               PointerEntered="OnSidebarPointerEntered"
               PointerExited="OnSidebarPointerExited">
+        <Grid>
         <Grid RowDefinitions="Auto,Auto,*,Auto">
           <!-- Section 1: Multi-Site Integrated Groups -->
           <Border Grid.Row="0" Padding="10,8" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Background="#121A2A">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel>
                 <TextBlock Text="多點整合站點（雙擊開啟）" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F1F5F9" />
-                <TextBlock Text="可自訂混排 4 / 9 / 16 / 25 / 36 格" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+                <TextBlock Text="可自訂混排 4~36 格 · 按住可拖曳排序" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
               </StackPanel>
               <Button Grid.Column="1" Content="+ 整合" Classes="accent" Padding="8,3" FontSize="{DynamicResource FontSizeSm}" Click="OnAddPresetClick" />
             </Grid>
           </Border>
 
-          <ScrollViewer Grid.Row="1" MaxHeight="210" Padding="8,6">
-            <ItemsControl ItemsSource="{Binding Presets}">
+          <ScrollViewer x:Name="PresetsScrollViewer" Grid.Row="1" MaxHeight="210" Padding="8,6">
+            <ItemsControl x:Name="PresetsItemsControl" ItemsSource="{Binding Presets}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:LayoutPreset">
                   <Border Background="#162033"
@@ -117,20 +116,31 @@
                           BorderThickness="1"
                           CornerRadius="6"
                           Margin="0,0,0,5"
-                          Padding="8,6"
+                          Padding="6,6,8,6"
                           Tag="{Binding}"
+                          PointerPressed="OnSidebarCardPointerPressed"
+                          PointerMoved="OnSidebarCardPointerMoved"
+                          PointerReleased="OnSidebarCardPointerReleased"
                           DoubleTapped="OnPresetDoubleTapped">
-                    <Grid ColumnDefinitions="*,Auto,Auto">
-                      <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                      <TextBlock Grid.Column="0"
+                                 Text="⋮⋮"
+                                 ToolTip.Tip="按住拖曳以調整順序"
+                                 Foreground="#475569"
+                                 FontSize="{DynamicResource FontSizeSm}"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,6,0"
+                                 Cursor="SizeNorthSouth" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
                           <TextBlock Text="{Binding Slots.Count, StringFormat='{}{0} 路'}" FontSize="{DynamicResource FontSizeXs}" Foreground="#38BDF8" />
                           <TextBlock Text="{Binding GridMode}" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
                         </StackPanel>
                       </StackPanel>
-                      <Button Grid.Column="1" Content="編輯" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="4,0,0,0"
+                      <Button Grid.Column="2" Content="編輯" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="4,0,0,0"
                               Tag="{Binding}" Click="OnEditPresetClick" />
-                      <Button Grid.Column="2" Content="✕" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="3,0,0,0"
+                      <Button Grid.Column="3" Content="✕" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="3,0,0,0"
                               Tag="{Binding}" Click="OnDeletePresetClick" />
                     </Grid>
                   </Border>
@@ -145,14 +155,14 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel>
                   <TextBlock Text="DVR 站點裝置（雙擊快開）" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F1F5F9" />
-                  <TextBlock Text="記憶各站點分割狀態 · 展開可單選通道" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+                  <TextBlock Text="按住卡片可拖曳排序 · 展開可單選通道" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
                 </StackPanel>
                 <Button Grid.Column="1" Content="+ 新增" Classes="accent" Padding="8,3" FontSize="{DynamicResource FontSizeSm}" Click="OnAddEndpointClick" />
               </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="1" Padding="8,6">
-              <ItemsControl ItemsSource="{Binding Endpoints}">
+            <ScrollViewer x:Name="EndpointsScrollViewer" Grid.Row="1" Padding="8,6">
+              <ItemsControl x:Name="EndpointsItemsControl" ItemsSource="{Binding Endpoints}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:DvrEndpointItemViewModel">
                     <Border Background="#141C2B"
@@ -160,24 +170,35 @@
                             BorderThickness="1"
                             CornerRadius="7"
                             Margin="0,0,0,6"
-                            Padding="8"
+                            Padding="6,8,8,8"
                             Tag="{Binding}"
+                            PointerPressed="OnSidebarCardPointerPressed"
+                            PointerMoved="OnSidebarCardPointerMoved"
+                            PointerReleased="OnSidebarCardPointerReleased"
                             DoubleTapped="OnEndpointDoubleTapped">
                       <StackPanel Spacing="6">
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                          <Border Grid.Column="0"
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                          <TextBlock Grid.Column="0"
+                                     Text="⋮⋮"
+                                     ToolTip.Tip="按住拖曳以調整站點順序"
+                                     Foreground="#475569"
+                                     FontSize="{DynamicResource FontSizeSm}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,6,0"
+                                     Cursor="SizeNorthSouth" />
+                          <Border Grid.Column="1"
                                   Width="8" Height="8"
                                   CornerRadius="4"
                                   Background="{Binding StatusDotColor}"
                                   VerticalAlignment="Center"
                                   Margin="0,0,7,0" />
-                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                          <StackPanel Grid.Column="2" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis" />
                             <TextBlock Text="{Binding Subtitle}" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
-                          <Button Grid.Column="2" Content="通道" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="4,0,0,0"
+                          <Button Grid.Column="3" Content="通道" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="4,0,0,0"
                                   Tag="{Binding}" Click="OnToggleExpandEndpointClick" />
-                          <Button Grid.Column="3" Content="⋯" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="3,0,0,0"
+                          <Button Grid.Column="4" Content="⋯" Classes="tool" Padding="6,2" FontSize="{DynamicResource FontSizeXs}" Margin="3,0,0,0"
                                   Tag="{Binding}" Click="OnEndpointMenuClick" />
                         </Grid>
 
@@ -218,6 +239,40 @@
                        Foreground="#64748B"
                        TextWrapping="Wrap" />
           </Border>
+        </Grid>
+
+        <!-- Floating Drag Preview & Insertion Indicator Overlay (60fps smooth reorder) -->
+        <Canvas x:Name="SidebarDragOverlay" IsHitTestVisible="False" ClipToBounds="True" ZIndex="60">
+          <!-- Glowing Insertion Line -->
+          <Grid x:Name="SidebarInsertIndicator" IsVisible="False" Height="10" ColumnDefinitions="Auto,*,Auto">
+            <Border Grid.Column="0" Width="7" Height="7" CornerRadius="4" Background="#38BDF8" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Height="2.5" Background="#38BDF8" CornerRadius="1.5" VerticalAlignment="Center" Margin="-1,0" />
+            <Border Grid.Column="2" Width="7" Height="7" CornerRadius="4" Background="#38BDF8" VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- Elevated Floating Ghost Card -->
+          <Border x:Name="SidebarDragGhost"
+                  IsVisible="False"
+                  Background="#F21A2942"
+                  BorderBrush="#38BDF8"
+                  BorderThickness="1.5"
+                  CornerRadius="8"
+                  Padding="8,8,10,8"
+                  BoxShadow="0 12 28 2 #B8000000"
+                  RenderTransformOrigin="50%,50%">
+            <Border.RenderTransform>
+              <ScaleTransform ScaleX="1.02" ScaleY="1.02" />
+            </Border.RenderTransform>
+            <Grid ColumnDefinitions="Auto,Auto,*">
+              <TextBlock Grid.Column="0" Text="⋮⋮" Foreground="#38BDF8" FontSize="{DynamicResource FontSizeSm}" VerticalAlignment="Center" Margin="0,0,6,0" />
+              <Border x:Name="SidebarGhostDot" Grid.Column="1" Width="8" Height="8" CornerRadius="4" Background="#38BDF8" VerticalAlignment="Center" Margin="0,0,7,0" />
+              <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                <TextBlock x:Name="SidebarGhostTitle" FontSize="{DynamicResource FontSizeMd}" FontWeight="Bold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="SidebarGhostSubtitle" FontSize="{DynamicResource FontSizeXs}" Foreground="#93C5FD" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </Canvas>
         </Grid>
       </Border>
 
@@ -350,10 +405,76 @@
         </Border>
 
         <!-- Video Wall -->
-        <Grid Grid.Row="1">
+        <Grid x:Name="VideoWallHostGrid" Grid.Row="1" Background="Transparent">
           <Border Padding="2">
             <Grid x:Name="VideoWallGrid" />
           </Border>
+
+          <!-- Floating Live Video Drag Preview & Swap Target Overlay (60fps smooth glide) -->
+          <Canvas x:Name="VideoWallDragOverlay" IsHitTestVisible="False" ClipToBounds="True" ZIndex="55">
+            <!-- Glowing Drop Target Highlight Box -->
+            <Border x:Name="VideoWallDropTargetBox"
+                    IsVisible="False"
+                    Background="#2238BDF8"
+                    BorderBrush="#38BDF8"
+                    BorderThickness="2.5"
+                    CornerRadius="6"
+                    BoxShadow="0 0 18 0 #6638BDF8">
+              <Border HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Background="#CC0B1220"
+                      BorderBrush="#38BDF8"
+                      BorderThickness="1"
+                      CornerRadius="14"
+                      Padding="12,5">
+                <TextBlock x:Name="VideoWallDropTargetLabel"
+                           Text="⇄ 放開互換位置"
+                           FontSize="{DynamicResource FontSizeSm}"
+                           FontWeight="SemiBold"
+                           Foreground="#E0F2FE" />
+              </Border>
+            </Border>
+
+            <!-- Elevated Live Video Ghost Card -->
+            <Border x:Name="VideoWallDragGhost"
+                    IsVisible="False"
+                    Background="#EE0B1220"
+                    BorderBrush="#38BDF8"
+                    BorderThickness="2"
+                    CornerRadius="8"
+                    ClipToBounds="True"
+                    BoxShadow="0 16 36 4 #CC000000"
+                    RenderTransformOrigin="50%,50%">
+              <Border.RenderTransform>
+                <ScaleTransform ScaleX="1.03" ScaleY="1.03" />
+              </Border.RenderTransform>
+              <Grid>
+                <Image x:Name="VideoWallGhostImage"
+                       Stretch="UniformToFill"
+                       RenderOptions.BitmapInterpolationMode="LowQuality" />
+                <!-- Top Floating Title Pill -->
+                <Border VerticalAlignment="Top"
+                        Background="#C80B1220"
+                        Padding="10,5">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Grid.Column="0" Text="⇄ " Foreground="#38BDF8" FontWeight="Bold" FontSize="{DynamicResource FontSizeSm}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" x:Name="VideoWallGhostTitle" FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+                <!-- Bottom Hint Strip -->
+                <Border VerticalAlignment="Bottom"
+                        Background="#C80B1220"
+                        Padding="8,4">
+                  <TextBlock x:Name="VideoWallGhostHint"
+                             Text="拖曳至目標畫面格即可互換 · Esc 取消"
+                             FontSize="{DynamicResource FontSizeXs}"
+                             Foreground="#93C5FD"
+                             HorizontalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" />
+                </Border>
+              </Grid>
+            </Border>
+          </Canvas>
         </Grid>
       </Grid>
 

@@ -10,13 +10,11 @@ namespace OmniWatch.App.Controls;
 
 public partial class VideoSlotView : UserControl
 {
-    private const string DragFormatSlotIndex = "OmniWatch.SlotIndex";
     private const double MinZoom = 1.0;
     private const double MaxZoom = 8.0;
 
     private VideoSlotViewModel? _subscribedSlot;
     private Point? _dragStartPoint;
-    private bool _isDragging;
 
     // Digital zoom & pan state (active in single-view focus mode)
     private double _zoom = 1.0;
@@ -38,7 +36,7 @@ public partial class VideoSlotView : UserControl
     public event Action<int>? SlotSnapshotRequested;
     public event Action<int>? SlotRecordToggleRequested;
     public event Action<int>? SlotClearRequested;
-    public event Action<int, int>? SlotSwapRequested;
+    public event Action<int, PointerEventArgs, Point>? SlotDragStartRequested;
 
     /// <summary>Raised when user completes drawing a forensic ROI box: (slotIndex, normX, normY, normW, normH).</summary>
     public event Action<int, float, float, float, float>? SlotForensicRegionSelected;
@@ -48,11 +46,6 @@ public partial class VideoSlotView : UserControl
         InitializeComponent();
         DataContextChanged += OnSlotDataContextChanged;
         SizeChanged += (_, _) => ApplyZoomTransform();
-
-        AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
-        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
-        AddHandler(DragDrop.DragOverEvent, OnDragOver);
-        AddHandler(DragDrop.DropEvent, OnDrop);
     }
 
     private VideoSlotViewModel? Slot => DataContext as VideoSlotViewModel;
@@ -229,11 +222,10 @@ public partial class VideoSlotView : UserControl
         if (Slot.IsAssigned && CanDragReorder?.Invoke() == true)
         {
             _dragStartPoint = e.GetPosition(this);
-            _isDragging = false;
         }
     }
 
-    private async void OnRootPointerMoved(object? sender, PointerEventArgs e)
+    private void OnRootPointerMoved(object? sender, PointerEventArgs e)
     {
         if (Slot is null) return;
 
@@ -265,7 +257,7 @@ public partial class VideoSlotView : UserControl
             return;
         }
 
-        if (_dragStartPoint is null || _isDragging)
+        if (_dragStartPoint is null)
             return;
 
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -275,25 +267,16 @@ public partial class VideoSlotView : UserControl
         }
 
         var current = e.GetPosition(this);
-        var moveDelta = current - _dragStartPoint.Value;
+        var startPt = _dragStartPoint.Value;
+        var moveDelta = current - startPt;
         if (Math.Abs(moveDelta.X) < 10 && Math.Abs(moveDelta.Y) < 10)
             return;
 
-        if (CanDragReorder?.Invoke() != true)
-        {
-            _dragStartPoint = null;
-            return;
-        }
-
-        _isDragging = true;
         _dragStartPoint = null;
+        if (CanDragReorder?.Invoke() != true)
+            return;
 
-#pragma warning disable CS0618
-        var data = new DataObject();
-        data.Set(DragFormatSlotIndex, Slot.SlotIndex);
-        await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
-#pragma warning restore CS0618
-        _isDragging = false;
+        SlotDragStartRequested?.Invoke(Slot.SlotIndex, e, startPt);
     }
 
     private void OnRootPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -332,7 +315,6 @@ public partial class VideoSlotView : UserControl
         }
 
         _dragStartPoint = null;
-        _isDragging = false;
     }
 
     private Point ClampToViewport(Point p)
@@ -435,48 +417,6 @@ public partial class VideoSlotView : UserControl
         e.Handled = true;
         if (Slot is not null)
             Slot.IsRoiMarkingMode = !Slot.IsRoiMarkingMode;
-    }
-
-    private void OnDragEnter(object? sender, DragEventArgs e)
-    {
-        if (CanAcceptDrop(e) && Slot is not null)
-            Slot.IsDragOverTarget = true;
-    }
-
-    private void OnDragLeave(object? sender, DragEventArgs e)
-    {
-        if (Slot is not null)
-            Slot.IsDragOverTarget = false;
-    }
-
-    private void OnDragOver(object? sender, DragEventArgs e)
-    {
-        e.DragEffects = CanAcceptDrop(e) ? DragDropEffects.Move : DragDropEffects.None;
-    }
-
-    private void OnDrop(object? sender, DragEventArgs e)
-    {
-        if (Slot is not null)
-            Slot.IsDragOverTarget = false;
-
-        if (!CanAcceptDrop(e) || Slot is null)
-            return;
-
-#pragma warning disable CS0618
-        if (e.Data.Get(DragFormatSlotIndex) is int sourceIndex && sourceIndex != Slot.SlotIndex)
-        {
-            SlotSwapRequested?.Invoke(sourceIndex, Slot.SlotIndex);
-        }
-#pragma warning restore CS0618
-    }
-
-    private bool CanAcceptDrop(DragEventArgs e)
-    {
-        if (CanDragReorder?.Invoke() != true || Slot is null)
-            return false;
-#pragma warning disable CS0618
-        return e.Data.Contains(DragFormatSlotIndex);
-#pragma warning restore CS0618
     }
 
     private void OnRootDoubleTapped(object? sender, TappedEventArgs e)
