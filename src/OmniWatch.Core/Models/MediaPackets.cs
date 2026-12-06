@@ -12,7 +12,9 @@ public enum AudioCodecType
     Unknown = -1,
     HisiliconImaAdpcm = 0,
     Aac = 1,
-    Lpcm = 2
+    Lpcm = 2,
+    G711Alaw = 3,
+    G711Ulaw = 4
 }
 
 public sealed class EncodedVideoFrame

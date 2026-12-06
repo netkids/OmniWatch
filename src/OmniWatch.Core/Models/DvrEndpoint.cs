@@ -6,7 +6,13 @@ public enum DvrProtocolType
 {
     ICatchHttp = 0,
     Rtsp = 1,
-    TutkP2p = 2
+    TutkP2p = 2,
+    Onvif = 3,
+    Hikvision = 4,
+    Dahua = 5,
+    XMeye = 6,
+    Uniview = 7,
+    HlsHttp = 8
 }
 
 public enum StreamQualityProfile
@@ -44,6 +50,16 @@ public sealed partial class DvrEndpoint
 
     public string? RtspMainUrlTemplate { get; set; }
     public string? RtspSubUrlTemplate { get; set; }
+
+    /// <summary>
+    /// Optional separate RTSP media port (defaults to 554 when Port is used for HTTP/ONVIF management such as 80/8000).
+    /// </summary>
+    public int? RtspPort { get; set; }
+
+    /// <summary>
+    /// Optional discovered ONVIF device service XAddr URL (e.g. http://192.168.1.50:80/onvif/device_service).
+    /// </summary>
+    public string? OnvifServiceUrl { get; set; }
 
     public string DisplayLabel =>
         !string.IsNullOrWhiteSpace(Alias) ? Alias :

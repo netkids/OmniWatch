@@ -1,40 +1,90 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="OmniWatch.App.Views.EndpointDialog"
-        Title="DVR 端點設定"
+        Title="DVR / NVR / IPCam 端點設定"
         Icon="avares://OmniWatch/Assets/omniwatch.ico"
-        Width="520"
-        MinWidth="460"
+        Width="600"
+        MinWidth="520"
         SizeToContent="Height"
         CanResize="True"
         WindowStartupLocation="CenterOwner"
         Background="#0F1623">
   <Grid RowDefinitions="*,Auto" Margin="20">
     <StackPanel Spacing="10">
-      <TextBlock Text="DVR / NVR 連線端點" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" />
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock Text="DVR / NVR / 網路攝影機連線端點" FontSize="{DynamicResource FontSizeLg}" FontWeight="Bold" Foreground="#F8FAFC" />
+          <TextBlock Text="支援 iCatch、ONVIF、海康、大華、雄邁、宇視、標準 RTSP、HLS 與 TUTK P2P（陸版／國際版通用）" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+        </StackPanel>
+        <Button Grid.Column="1"
+                x:Name="ScanOnvifButton"
+                Content="🔍 掃描區網 ONVIF"
+                ToolTip.Tip="透過 WS-Discovery (UDP 3702) 自動搜尋區網內的 ONVIF 攝影機與 NVR"
+                Classes="tool"
+                Padding="10,5"
+                VerticalAlignment="Center"
+                Click="OnScanOnvifClick" />
+      </Grid>
 
-      <Grid ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+      <!-- Discovered ONVIF Device Picker Panel (shown when scanning) -->
+      <Border x:Name="DiscoveryPanel"
+              IsVisible="False"
+              Background="#131C2E"
+              BorderBrush="#253652"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="10">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="DiscoveryStatusText"
+                       Text="正在掃描區網 ONVIF 設備..."
+                       FontSize="{DynamicResource FontSizeSm}"
+                       Foreground="#38BDF8"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="隱藏"
+                    Classes="tool"
+                    Padding="7,2"
+                    FontSize="{DynamicResource FontSizeXs}"
+                    Click="OnHideDiscoveryClick" />
+          </Grid>
+          <ComboBox x:Name="DiscoveredDevicesBox"
+                    IsVisible="False"
+                    HorizontalAlignment="Stretch"
+                    PlaceholderText="點選掃描到的 ONVIF 設備以自動帶入 IP 與名稱..."
+                    SelectionChanged="OnDiscoveredDeviceSelected" />
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
         <TextBlock Grid.Row="0" Grid.Column="0" Text="名稱 / 別名" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
-        <TextBox Grid.Row="0" Grid.Column="2" x:Name="NameBox" Watermark="例如：總公司 DVR 1" Margin="0,0,0,10" />
+        <TextBox Grid.Row="0" Grid.Column="2" x:Name="NameBox" Watermark="例如：總公司 NVR / 大門口攝影機" Margin="0,0,0,10" />
 
         <TextBlock Grid.Row="1" Grid.Column="0" Text="協定類型" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
         <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ProtocolBox" HorizontalAlignment="Stretch" SelectedIndex="0" Margin="0,0,0,10" SelectionChanged="OnProtocolSelectionChanged">
-          <ComboBoxItem Content="iCatch / iWatchDVR HTTP (net_video.cgi)" />
-          <ComboBoxItem Content="標準 RTSP (TCP)" />
-          <ComboBoxItem Content="TUTK Kalay P2P (20 碼裝置 UID)" />
+          <ComboBoxItem Tag="ICatchHttp" Content="iCatch / iWatchDVR HTTP (net_video.cgi · 支援回放)" />
+          <ComboBoxItem Tag="Onvif" Content="ONVIF 標準協定 (Profile S/G · 自動主子碼流 ＋ 遠端回放)" />
+          <ComboBoxItem Tag="Hikvision" Content="Hikvision 海康威視 / 螢石 (ISAPI + RTSP · 支援回放)" />
+          <ComboBoxItem Tag="Dahua" Content="Dahua 大華 / IMOU (CGI + RTSP · 支援回放)" />
+          <ComboBoxItem Tag="XMeye" Content="XMeye 雄邁 / iCSee (Sofia RTSP)" />
+          <ComboBoxItem Tag="Uniview" Content="Uniview 宇視 UNV (RTSP)" />
+          <ComboBoxItem Tag="Rtsp" Content="標準 RTSP (TCP · 支援 15 品牌範本快選)" />
+          <ComboBoxItem Tag="HlsHttp" Content="HLS (.m3u8) / HTTP-FLV 網路公開串流" />
+          <ComboBoxItem Tag="TutkP2p" Content="TUTK Kalay P2P (20 碼裝置 UID)" />
         </ComboBox>
 
         <TextBlock Grid.Row="2" Grid.Column="0" Text="主機 / IP" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
-        <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="*,8,90" Margin="0,0,0,10">
+        <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="*,8,84,8,92" Margin="0,0,0,10">
           <TextBox Grid.Column="0" x:Name="HostBox" Watermark="192.168.1.100 或 DDNS" />
-          <TextBox Grid.Column="2" x:Name="PortBox" Text="80" Watermark="Port" />
+          <TextBox Grid.Column="2" x:Name="PortBox" Text="80" Watermark="Port" ToolTip.Tip="主要連線埠（HTTP/ONVIF 預設 80；RTSP 預設 554）" />
+          <TextBox Grid.Column="4" x:Name="RtspPortBox" Watermark="RTSP埠" ToolTip.Tip="選填：當主要埠為管理埠 (80/8000) 時可獨立指定 RTSP 埠（留空預設 554）" />
         </Grid>
 
         <TextBlock Grid.Row="3" Grid.Column="0" Text="帳號" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
         <TextBox Grid.Row="3" Grid.Column="2" x:Name="UserBox" Text="admin" Margin="0,0,0,10" />
 
         <TextBlock Grid.Row="4" Grid.Column="0" Text="密碼" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
-        <TextBox Grid.Row="4" Grid.Column="2" x:Name="PassBox" PasswordChar="●" Margin="0,0,0,10" />
+        <TextBox Grid.Row="4" Grid.Column="2" x:Name="PassBox" PasswordChar="●" Watermark="陸版消費機若需驗證碼請填設備安全碼" Margin="0,0,0,10" />
 
         <TextBlock Grid.Row="5" Grid.Column="0" Text="通道數" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
         <Grid Grid.Row="5" Grid.Column="2" ColumnDefinitions="115,16,*" Margin="0,0,0,10">
@@ -42,14 +92,18 @@
           <CheckBox Grid.Column="2" x:Name="UseTlsCheck" Content="使用 HTTPS / TLS" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
         </Grid>
 
-        <TextBlock Grid.Row="6" Grid.Column="0" Text="RTSP 模板" VerticalAlignment="Top" Margin="0,6,0,0" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
-        <StackPanel Grid.Row="6" Grid.Column="2" Spacing="6">
-          <TextBox x:Name="RtspMainBox" Watermark="主碼流 (選填): rtsp://{user}:{pass}@{host}:{port}/ch{ch}/main" FontSize="{DynamicResource FontSizeSm}" />
-          <TextBox x:Name="RtspSubBox" Watermark="子碼流 (選填): rtsp://{user}:{pass}@{host}:{port}/ch{ch}/sub" FontSize="{DynamicResource FontSizeSm}" />
+        <TextBlock Grid.Row="6" Grid.Column="0" Text="品牌範本" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <ComboBox Grid.Row="6" Grid.Column="2" x:Name="BrandTemplateBox" HorizontalAlignment="Stretch" Margin="0,0,0,10" PlaceholderText="⚡ 可選：一鍵套用 15 大全球與台灣品牌 RTSP 範本（昇銳/馥鴻/廣佑/環名/晶睿...）" SelectionChanged="OnBrandTemplateSelected" />
+
+        <TextBlock Grid.Row="7" Grid.Column="0" Text="RTSP 模板" VerticalAlignment="Top" Margin="0,6,0,0" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
+        <StackPanel Grid.Row="7" Grid.Column="2" Spacing="6">
+          <TextBox x:Name="RtspMainBox" Watermark="主碼流 (選填，留空依協定自動產生): rtsp://{user}:{pass}@{host}:{port}/..." FontSize="{DynamicResource FontSizeSm}" />
+          <TextBox x:Name="RtspSubBox" Watermark="子碼流 (選填，留空依協定自動產生): rtsp://{user}:{pass}@{host}:{port}/..." FontSize="{DynamicResource FontSizeSm}" />
+          <TextBlock x:Name="ProtocolHintText" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" TextWrapping="Wrap" />
         </StackPanel>
       </Grid>
 
-      <CheckBox x:Name="AllowDragCheck" IsChecked="True" Content="此站點快速開啟時允許拖拉調整畫面順序" FontSize="{DynamicResource FontSizeMd}" Foreground="#CBD5E1" Margin="0,4,0,0" />
+      <CheckBox x:Name="AllowDragCheck" IsChecked="True" Content="此站點快速開啟時允許拖拉調整畫面順序" FontSize="{DynamicResource FontSizeMd}" Foreground="#CBD5E1" Margin="0,2,0,0" />
 
       <TextBlock x:Name="ErrorText" Foreground="#F87171" FontSize="{DynamicResource FontSizeSm}" IsVisible="False" />
     </StackPanel>

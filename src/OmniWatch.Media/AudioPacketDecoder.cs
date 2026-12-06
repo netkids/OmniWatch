@@ -52,6 +52,8 @@ public sealed unsafe class AudioPacketDecoder : IDisposable
             AudioCodecType.HisiliconImaAdpcm => DecodeHisiliconAdpcmDvi4(frame.Payload),
             AudioCodecType.Lpcm => DecodeLpcm(frame.Payload),
             AudioCodecType.Aac => DecodeAacToPcm16(frame.Payload, ref sampleRate),
+            AudioCodecType.G711Alaw => DecodeG711Alaw(frame.Payload),
+            AudioCodecType.G711Ulaw => DecodeG711Ulaw(frame.Payload),
             _ => DecodeG711Alaw(StripOptionalHisiliconHeader(frame.Payload))
         };
 
@@ -227,6 +229,23 @@ public sealed unsafe class AudioPacketDecoder : IDisposable
         }
 
         return ms.ToArray();
+    }
+
+    private static byte[] DecodeG711Ulaw(ReadOnlySpan<byte> ulaw)
+    {
+        var pcm = new byte[ulaw.Length * 2];
+        for (var i = 0; i < ulaw.Length; i++)
+        {
+            int u = ~ulaw[i] & 0xFF;
+            int sign = u & 0x80;
+            int exponent = (u >> 4) & 0x07;
+            int mantissa = u & 0x0F;
+            int sample = ((mantissa << 3) + 0x84) << exponent;
+            sample -= 0x84;
+            short s = (short)(sign != 0 ? -sample : sample);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 2, 2), s);
+        }
+        return pcm;
     }
 
     private void ReleaseAac()

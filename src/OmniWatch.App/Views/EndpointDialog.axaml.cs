@@ -1,12 +1,17 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using OmniWatch.Core.Models;
+using OmniWatch.Protocols.Onvif;
 
 namespace OmniWatch.App.Views;
 
 public partial class EndpointDialog : Window
 {
     private readonly DvrEndpoint _target;
+    private readonly bool _isNewEndpoint;
+    private bool _suppressProtocolPortAutoFill = true;
+    private string? _discoveredOnvifServiceUrl;
+    private List<DiscoveredOnvifDevice> _discoveredDevices = [];
 
     public DvrEndpoint? Result { get; private set; }
 
@@ -16,16 +21,29 @@ public partial class EndpointDialog : Window
     {
         InitializeComponent();
         _target = endpoint;
+        _isNewEndpoint = string.IsNullOrWhiteSpace(endpoint.Host);
+        _discoveredOnvifServiceUrl = endpoint.OnvifServiceUrl;
+
+        foreach (var tpl in ProtocolPresets.BrandTemplates)
+        {
+            BrandTemplateBox.Items.Add(new ComboBoxItem
+            {
+                Tag = tpl,
+                Content = $"{tpl.BrandName} — {tpl.Notes}"
+            });
+        }
 
         NameBox.Text = endpoint.Alias ?? endpoint.Name;
-        ProtocolBox.SelectedIndex = endpoint.Protocol switch
-        {
-            DvrProtocolType.Rtsp => 1,
-            DvrProtocolType.TutkP2p => 2,
-            _ => endpoint.IsLikelyTutkP2pSerial ? 2 : 0
-        };
+        var initialProto = endpoint.Protocol == DvrProtocolType.ICatchHttp && endpoint.IsLikelyTutkP2pSerial
+            ? DvrProtocolType.TutkP2p
+            : endpoint.Protocol;
+        SelectProtocol(initialProto);
+
         HostBox.Text = endpoint.Host;
-        PortBox.Text = endpoint.Port > 0 ? endpoint.Port.ToString() : "80";
+        PortBox.Text = endpoint.Port > 0
+            ? endpoint.Port.ToString()
+            : ProtocolPresets.GetDefaultPort(initialProto).ToString();
+        RtspPortBox.Text = endpoint.RtspPort?.ToString() ?? string.Empty;
         UserBox.Text = string.IsNullOrWhiteSpace(endpoint.Username) ? "admin" : endpoint.Username;
         PassBox.Text = endpoint.Password;
         ChannelCountBox.Value = Math.Clamp(endpoint.ChannelCount, 1, 36);
@@ -33,20 +51,149 @@ public partial class EndpointDialog : Window
         AllowDragCheck.IsChecked = endpoint.AllowDragReorder;
         RtspMainBox.Text = endpoint.RtspMainUrlTemplate;
         RtspSubBox.Text = endpoint.RtspSubUrlTemplate;
-        UpdateHostWatermark();
+
+        UpdateProtocolHints(autoFillPort: false);
+        _suppressProtocolPortAutoFill = false;
+    }
+
+    private void SelectProtocol(DvrProtocolType protocol)
+    {
+        var tag = protocol.ToString();
+        for (var i = 0; i < ProtocolBox.Items.Count; i++)
+        {
+            if (ProtocolBox.Items[i] is ComboBoxItem item &&
+                string.Equals(item.Tag?.ToString(), tag, StringComparison.Ordinal))
+            {
+                ProtocolBox.SelectedIndex = i;
+                return;
+            }
+        }
+        ProtocolBox.SelectedIndex = 0;
+    }
+
+    private DvrProtocolType GetSelectedProtocol()
+    {
+        var tag = (ProtocolBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        return Enum.TryParse<DvrProtocolType>(tag, out var parsed)
+            ? parsed
+            : DvrProtocolType.ICatchHttp;
     }
 
     private void OnProtocolSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        UpdateHostWatermark();
+        UpdateProtocolHints(autoFillPort: !_suppressProtocolPortAutoFill);
     }
 
-    private void UpdateHostWatermark()
+    private void UpdateProtocolHints(bool autoFillPort)
     {
-        if (HostBox is null) return;
-        HostBox.Watermark = ProtocolBox.SelectedIndex == 2
-            ? "輸入 20 碼 TUTK UID（例如 ABCDEFGH123456789012）"
-            : "192.168.1.100 或 DDNS";
+        if (HostBox is null || ProtocolHintText is null) return;
+
+        var proto = GetSelectedProtocol();
+        if (autoFillPort && (_isNewEndpoint || PortBox.Text is "80" or "554" or "8000" or "37777" or ""))
+        {
+            PortBox.Text = ProtocolPresets.GetDefaultPort(proto).ToString();
+        }
+
+        HostBox.Watermark = proto switch
+        {
+            DvrProtocolType.TutkP2p => "輸入 20 碼 TUTK UID（例如 ABCDEFGH123456789012）",
+            DvrProtocolType.HlsHttp => "輸入完整串流網址（例如 https://.../live.m3u8 或 http://.../live.flv）",
+            _ => "192.168.1.100 或 DDNS 網域"
+        };
+
+        ProtocolHintText.Text = proto switch
+        {
+            DvrProtocolType.ICatchHttp => "iCatch / iWatchDVR 原生 HTTP 協定（預設埠 80，完整支援即時與遠端錄影回放）。",
+            DvrProtocolType.Onvif => "ONVIF Profile S/G 自動透過 SOAP 探索主／子碼流並支援遠端回放（晶睿/昇銳/馥鴻/廣佑/環名等，預設埠 80，可點右上掃描區網）。",
+            DvrProtocolType.Hikvision => "海康威視／螢石標準格式（預設 RTSP 埠 554，自動對應 /Streaming/Channels/{ch}01 與遠端回放 /Streaming/tracks/）。",
+            DvrProtocolType.Dahua => "大華／IMOU 標準格式（預設 RTSP 埠 554，自動對應 /cam/realmonitor 與遠端回放 /cam/playback）。",
+            DvrProtocolType.XMeye => "雄邁／iCSee／Sofia 標準格式（預設 RTSP 埠 554，自動對應 stream=0 主碼流與 stream=1 子碼流）。",
+            DvrProtocolType.Uniview => "宇視 UNV 標準格式（預設 RTSP 埠 554，自動對應 /unicast/c{ch}/s0/live 主子碼流）。",
+            DvrProtocolType.Rtsp => "通用 RTSP (TCP) 串流；可由上方「品牌範本」一鍵帶入，或自訂 {user}/{pass}/{host}/{port}/{ch} 模板。",
+            DvrProtocolType.HlsHttp => "直接播放 HLS (.m3u8) 或 HTTP-FLV 網路公開串流（支援交通路況監視器、雲端轉發串流，留空帳密即可）。",
+            DvrProtocolType.TutkP2p => "透過官方 TUTK Kalay P2P Tunnel 穿透 20 碼 UID（需搭配官方 SDK DLL 與雲端授權）。",
+            _ => string.Empty
+        };
+    }
+
+    private void OnBrandTemplateSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (BrandTemplateBox.SelectedItem is not ComboBoxItem { Tag: RtspBrandTemplate tpl })
+            return;
+
+        RtspMainBox.Text = tpl.MainTemplate;
+        RtspSubBox.Text = tpl.SubTemplate;
+
+        var currentProto = GetSelectedProtocol();
+        if (currentProto is DvrProtocolType.ICatchHttp or DvrProtocolType.TutkP2p or DvrProtocolType.HlsHttp)
+        {
+            SelectProtocol(DvrProtocolType.Rtsp);
+        }
+
+        if (string.IsNullOrWhiteSpace(PortBox.Text) || PortBox.Text == "80")
+            PortBox.Text = tpl.DefaultPort.ToString();
+    }
+
+    private async void OnScanOnvifClick(object? sender, RoutedEventArgs e)
+    {
+        ScanOnvifButton.IsEnabled = false;
+        DiscoveryPanel.IsVisible = true;
+        DiscoveredDevicesBox.IsVisible = false;
+        DiscoveredDevicesBox.Items.Clear();
+        DiscoveryStatusText.Text = "正在發送 WS-Discovery (UDP 3702) 掃描區網 ONVIF 設備（約 2 秒）...";
+
+        try
+        {
+            _discoveredDevices = await OnvifDiscoveryService.DiscoverAsync(timeoutMs: 2200);
+            if (_discoveredDevices.Count == 0)
+            {
+                DiscoveryStatusText.Text = "未在區網偵測到開啟 ONVIF 的設備（請確認設備與本機位於同一網段並已啟用 ONVIF）。";
+                return;
+            }
+
+            DiscoveryStatusText.Text = $"✅ 已偵測到 {_discoveredDevices.Count} 台 ONVIF 設備，請由下方下拉選單點選帶入：";
+            foreach (var dev in _discoveredDevices)
+            {
+                DiscoveredDevicesBox.Items.Add(new ComboBoxItem
+                {
+                    Tag = dev,
+                    Content = dev.DisplaySummary
+                });
+            }
+            DiscoveredDevicesBox.IsVisible = true;
+            DiscoveredDevicesBox.SelectedIndex = 0;
+        }
+        catch (Exception ex)
+        {
+            DiscoveryStatusText.Text = $"區網掃描發生錯誤：{ex.Message}";
+        }
+        finally
+        {
+            ScanOnvifButton.IsEnabled = true;
+        }
+    }
+
+    private void OnDiscoveredDeviceSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DiscoveredDevicesBox.SelectedItem is not ComboBoxItem { Tag: DiscoveredOnvifDevice dev })
+            return;
+
+        _suppressProtocolPortAutoFill = true;
+        SelectProtocol(DvrProtocolType.Onvif);
+        _suppressProtocolPortAutoFill = false;
+
+        if (string.IsNullOrWhiteSpace(NameBox.Text))
+            NameBox.Text = dev.Name;
+        HostBox.Text = dev.Host;
+        PortBox.Text = dev.Port.ToString();
+        _discoveredOnvifServiceUrl = dev.ServiceUrl;
+        ChannelCountBox.Value = 1;
+        UpdateProtocolHints(autoFillPort: false);
+    }
+
+    private void OnHideDiscoveryClick(object? sender, RoutedEventArgs e)
+    {
+        DiscoveryPanel.IsVisible = false;
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e)
@@ -57,33 +204,49 @@ public partial class EndpointDialog : Window
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
+        var proto = GetSelectedProtocol();
         var host = HostBox.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(host))
         {
-            ErrorText.Text = "請輸入主機位址或 IP。";
+            ErrorText.Text = proto == DvrProtocolType.HlsHttp
+                ? "請輸入有效的串流網址（http:// 或 https://）。"
+                : "請輸入主機位址或 IP。";
             ErrorText.IsVisible = true;
             return;
         }
 
-        if (!int.TryParse(PortBox.Text?.Trim(), out var port) || port is < 1 or > 65535)
+        int port = ProtocolPresets.GetDefaultPort(proto);
+        if (proto != DvrProtocolType.HlsHttp || !string.IsNullOrWhiteSpace(PortBox.Text))
         {
-            ErrorText.Text = "連接埠必須為 1 ～ 65535 的有效整數。";
-            ErrorText.IsVisible = true;
-            return;
+            if (!int.TryParse(PortBox.Text?.Trim(), out port) || port is < 1 or > 65535)
+            {
+                ErrorText.Text = "連接埠必須為 1 ～ 65535 的有效整數。";
+                ErrorText.IsVisible = true;
+                return;
+            }
+        }
+
+        int? rtspPort = null;
+        if (!string.IsNullOrWhiteSpace(RtspPortBox.Text))
+        {
+            if (!int.TryParse(RtspPortBox.Text.Trim(), out var parsedRtsp) || parsedRtsp is < 1 or > 65535)
+            {
+                ErrorText.Text = "RTSP 媒體埠必須為 1 ～ 65535 的有效整數（或留空使用預設 554）。";
+                ErrorText.IsVisible = true;
+                return;
+            }
+            rtspPort = parsedRtsp;
         }
 
         var name = NameBox.Text?.Trim();
         _target.Name = string.IsNullOrWhiteSpace(name) ? host : name;
         _target.Alias = string.IsNullOrWhiteSpace(name) ? null : name;
-        _target.Protocol = ProtocolBox.SelectedIndex switch
-        {
-            1 => DvrProtocolType.Rtsp,
-            2 => DvrProtocolType.TutkP2p,
-            _ => DvrProtocolType.ICatchHttp
-        };
+        _target.Protocol = proto;
         _target.Host = host;
         _target.Port = port;
-        _target.Username = UserBox.Text?.Trim() ?? "admin";
+        _target.RtspPort = rtspPort;
+        _target.OnvifServiceUrl = proto == DvrProtocolType.Onvif ? _discoveredOnvifServiceUrl : null;
+        _target.Username = UserBox.Text?.Trim() ?? string.Empty;
         _target.Password = PassBox.Text ?? string.Empty;
         _target.ChannelCount = (int)(ChannelCountBox.Value ?? 16);
         _target.UseTls = UseTlsCheck.IsChecked == true;

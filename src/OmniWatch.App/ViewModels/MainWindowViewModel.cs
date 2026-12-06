@@ -12,7 +12,9 @@ using OmniWatch.Core.Services;
 using OmniWatch.Media;
 using OmniWatch.Protocols.ICatch;
 using OmniWatch.Protocols.Licensing;
+using OmniWatch.Protocols.Onvif;
 using OmniWatch.Protocols.Tutk;
+using OmniWatch.Protocols.Vendors;
 
 namespace OmniWatch.App.ViewModels;
 
@@ -464,9 +466,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private static IDvrStreamClient CreateProtocolClient(DvrProtocolType protocol) => protocol switch
     {
-        DvrProtocolType.Rtsp => new RtspFFmpegStreamClient(),
+        DvrProtocolType.ICatchHttp => new ICatchHttpStreamClient(),
         DvrProtocolType.TutkP2p => new TutkP2pTunnelStreamClient(),
-        _ => new ICatchHttpStreamClient()
+        _ => new RtspFFmpegStreamClient(VendorStreamUrlResolver.ResolveUrlAsync)
     };
 
     public async Task InitializeStartupPlaybackAsync()
@@ -1426,6 +1428,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         }
         else
         {
+            OnvifMediaClient.InvalidateCache(endpoint.Id);
             var vm = Endpoints.FirstOrDefault(e => e.Endpoint.Id == endpoint.Id);
             vm?.RebuildChannels();
             if (_activeSourceEndpointId == endpoint.Id)

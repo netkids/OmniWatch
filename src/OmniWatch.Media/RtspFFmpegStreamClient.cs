@@ -6,11 +6,29 @@ using OmniWatch.Core.Models;
 namespace OmniWatch.Media;
 
 /// <summary>
-/// Generic RTSP (TCP transport) stream client powered by FFmpeg libavformat (LGPL).
-/// Enables OmniWatch to connect to standard ONVIF/RTSP IP cameras and NVRs alongside iCatch DVRs.
+/// Universal FFmpeg libavformat (LGPL) stream client supporting:
+/// - Standard RTSP (TCP), ONVIF Profile S, Hikvision ISAPI/RTSP (live + remote playback),
+///   Dahua CGI/RTSP (live + remote playback), XMeye Sofia/RTSP, Uniview UNV, and HLS (.m3u8) / HTTP-FLV.
+/// - Automatic H.264/H.265 AVCC/HVCC -> Annex-B conversion &amp; SPS/PPS extradata injection for instant GPU decode.
+/// - Native audio extraction (AAC with ADTS framing, G.711 A-law, G.711 u-law, LPCM) for live audio, denoising &amp; MP4 recording.
 /// </summary>
-public sealed unsafe class RtspFFmpegStreamClient : IDvrStreamClient
+public sealed class RtspFFmpegStreamClient : IDvrStreamClient
 {
+    public delegate Task<string> StreamUrlResolverDelegate(
+        DvrEndpoint endpoint,
+        int channelIndex,
+        StreamQualityProfile quality,
+        long playbackStartUnix,
+        long playbackEndUnix,
+        CancellationToken cancellationToken);
+
+    private readonly StreamUrlResolverDelegate? _urlResolver;
+
+    public RtspFFmpegStreamClient(StreamUrlResolverDelegate? urlResolver = null)
+    {
+        _urlResolver = urlResolver;
+    }
+
     public Task StreamAsync(
         DvrEndpoint endpoint,
         IReadOnlyCollection<int> channelIndices,
@@ -26,68 +44,179 @@ public sealed unsafe class RtspFFmpegStreamClient : IDvrStreamClient
         if (!FFmpegBootstrap.IsInitialized)
             throw new InvalidOperationException(FFmpegBootstrap.StatusMessage);
 
+        var audioSet = audioChannelIndices.Count > 0 ? new HashSet<int>(audioChannelIndices) : null;
+
         var tasks = channelIndices.Select(ch =>
-            Task.Run(() => RunChannelRtsp(endpoint, ch, quality, onVideoFrame, onStatus, cancellationToken), cancellationToken)
+            Task.Run(async () =>
+            {
+                var includeAudio = audioSet?.Contains(ch) == true && onAudioFrame is not null;
+                var url = _urlResolver is not null
+                    ? await _urlResolver(endpoint, ch, quality, playbackStartUnix, playbackEndUnix, cancellationToken).ConfigureAwait(false)
+                    : BuildDefaultRtspUrl(endpoint, ch, quality);
+
+                RunChannelStream(
+                    endpoint, ch, quality, url, includeAudio,
+                    onVideoFrame, onAudioFrame, onStatus,
+                    playbackStartUnix, playbackEndUnix, cancellationToken);
+            }, cancellationToken)
         ).ToArray();
 
         return Task.WhenAll(tasks);
     }
 
-    private static void RunChannelRtsp(
+    private static unsafe void RunChannelStream(
         DvrEndpoint endpoint,
         int channelIndex,
         StreamQualityProfile quality,
+        string url,
+        bool includeAudio,
         Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
         Action<StreamStatusUpdate>? onStatus,
+        long playbackStartUnix,
+        long playbackEndUnix,
         CancellationToken ct)
     {
-        var url = BuildRtspUrl(endpoint, channelIndex, quality);
         AVFormatContext* fmtCtx = null;
         AVDictionary* opts = null;
         AVPacket* pkt = null;
+        AVPacket* filteredPkt = null;
+        AVBSFContext* bsfCtx = null;
+
+        var protoTag = ProtocolPresets.GetProtocolDisplayTag(endpoint.Protocol);
+        bool isHttpStream = url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                            url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
         try
         {
-            ffmpeg.av_dict_set(&opts, "rtsp_transport", "tcp", 0);
-            ffmpeg.av_dict_set(&opts, "stimeout", "8000000", 0);
+            if (isHttpStream)
+            {
+                ffmpeg.av_dict_set(&opts, "reconnect", "1", 0);
+                ffmpeg.av_dict_set(&opts, "reconnect_streamed", "1", 0);
+                ffmpeg.av_dict_set(&opts, "reconnect_delay_max", "5", 0);
+                ffmpeg.av_dict_set(&opts, "rw_timeout", "10000000", 0);
+            }
+            else
+            {
+                ffmpeg.av_dict_set(&opts, "rtsp_transport", "tcp", 0);
+                ffmpeg.av_dict_set(&opts, "stimeout", "8000000", 0);
+                ffmpeg.av_dict_set(&opts, "rw_timeout", "8000000", 0);
+
+                // ONVIF Profile G Replay requires standard RTSP headers (Require: onvif-replay + Range: clock=...)
+                if (endpoint.Protocol == DvrProtocolType.Onvif && playbackStartUnix > 0)
+                {
+                    var startUtc = DateTimeOffset.FromUnixTimeSeconds(playbackStartUnix).UtcDateTime;
+                    var endUtc = playbackEndUnix > playbackStartUnix
+                        ? DateTimeOffset.FromUnixTimeSeconds(playbackEndUnix).UtcDateTime
+                        : startUtc.AddHours(2);
+                    var onvifHeaders =
+                        $"Require: onvif-replay\r\n" +
+                        $"Range: clock={startUtc:yyyyMMdd}T{startUtc:HHmmss}Z-{endUtc:yyyyMMdd}T{endUtc:HHmmss}Z\r\n";
+                    ffmpeg.av_dict_set(&opts, "headers", onvifHeaders, 0);
+                }
+            }
             ffmpeg.av_dict_set(&opts, "fflags", "nobuffer", 0);
+            ffmpeg.av_dict_set(&opts, "analyzeduration", "1500000", 0);
+            ffmpeg.av_dict_set(&opts, "probesize", "1500000", 0);
 
             if (ffmpeg.avformat_open_input(&fmtCtx, url, null, &opts) < 0 || fmtCtx == null)
-                throw new IOException($"無法開啟 RTSP 串流: {url}");
+                throw new IOException($"無法開啟 {protoTag} 串流 ({endpoint.DisplayLabel} CH{channelIndex + 1:D2})");
 
             if (ffmpeg.avformat_find_stream_info(fmtCtx, null) < 0)
-                throw new IOException("無法解析 RTSP 串流資訊");
+                throw new IOException($"無法解析 {protoTag} 串流資訊");
 
-            var videoStreamIdx = -1;
-            VideoCodecType codec = VideoCodecType.Unknown;
-            int width = 0, height = 0;
+            int videoStreamIdx = -1;
+            int audioStreamIdx = -1;
+            VideoCodecType videoCodec = VideoCodecType.Unknown;
+            AudioCodecType audioCodec = AudioCodecType.Unknown;
+            int width = 0, height = 0, fps = 0;
+            int audioSampleRate = 8000, audioChannels = 1;
+            byte[]? annexBExtradata = null;
+            double videoTimeBaseSec = 1.0 / 90000.0;
 
             for (var i = 0; i < fmtCtx->nb_streams; i++)
             {
                 var st = fmtCtx->streams[i];
-                if (st->codecpar->codec_type == AVMediaType.AVMEDIA_TYPE_VIDEO)
+                if (videoStreamIdx < 0 && st->codecpar->codec_type == AVMediaType.AVMEDIA_TYPE_VIDEO)
                 {
-                    videoStreamIdx = i;
-                    codec = st->codecpar->codec_id switch
+                    var mapped = st->codecpar->codec_id switch
                     {
                         AVCodecID.AV_CODEC_ID_H264 => VideoCodecType.H264,
                         AVCodecID.AV_CODEC_ID_HEVC => VideoCodecType.H265,
                         _ => VideoCodecType.Unknown
                     };
-                    width = st->codecpar->width;
-                    height = st->codecpar->height;
-                    break;
+                    if (mapped != VideoCodecType.Unknown)
+                    {
+                        videoStreamIdx = i;
+                        videoCodec = mapped;
+                        width = st->codecpar->width;
+                        height = st->codecpar->height;
+                        if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0)
+                            fps = (int)Math.Round((double)st->avg_frame_rate.num / st->avg_frame_rate.den);
+                        if (st->time_base.num > 0 && st->time_base.den > 0)
+                            videoTimeBaseSec = (double)st->time_base.num / st->time_base.den;
+
+                        // Check if stream uses AVCC/HVCC length-prefixed framing (HLS / FLV / MP4) -> apply mp4toannexb BSF
+                        if (st->codecpar->extradata != null && st->codecpar->extradata_size > 0)
+                        {
+                            var extra = new byte[st->codecpar->extradata_size];
+                            Marshal.Copy((nint)st->codecpar->extradata, extra, 0, extra.Length);
+                            if (StartsWithAnnexBStartCode(extra))
+                            {
+                                annexBExtradata = extra;
+                            }
+                            else
+                            {
+                                var bsfName = videoCodec == VideoCodecType.H265 ? "hevc_mp4toannexb" : "h264_mp4toannexb";
+                                var bsf = ffmpeg.av_bsf_get_by_name(bsfName);
+                                if (bsf != null && ffmpeg.av_bsf_alloc(bsf, &bsfCtx) >= 0 && bsfCtx != null)
+                                {
+                                    ffmpeg.avcodec_parameters_copy(bsfCtx->par_in, st->codecpar);
+                                    bsfCtx->time_base_in = st->time_base;
+                                    if (ffmpeg.av_bsf_init(bsfCtx) < 0)
+                                    {
+                                        var tmp = bsfCtx;
+                                        ffmpeg.av_bsf_free(&tmp);
+                                        bsfCtx = null;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (audioStreamIdx < 0 && st->codecpar->codec_type == AVMediaType.AVMEDIA_TYPE_AUDIO)
+                {
+                    var mappedAudio = st->codecpar->codec_id switch
+                    {
+                        AVCodecID.AV_CODEC_ID_AAC => AudioCodecType.Aac,
+                        AVCodecID.AV_CODEC_ID_PCM_ALAW => AudioCodecType.G711Alaw,
+                        AVCodecID.AV_CODEC_ID_PCM_MULAW => AudioCodecType.G711Ulaw,
+                        AVCodecID.AV_CODEC_ID_PCM_S16LE => AudioCodecType.Lpcm,
+                        _ => AudioCodecType.Unknown
+                    };
+                    if (mappedAudio != AudioCodecType.Unknown)
+                    {
+                        audioStreamIdx = i;
+                        audioCodec = mappedAudio;
+                        audioSampleRate = st->codecpar->sample_rate > 0 ? st->codecpar->sample_rate : 8000;
+                        audioChannels = Math.Clamp(st->codecpar->ch_layout.nb_channels, 1, 2);
+                    }
                 }
             }
 
-            if (videoStreamIdx < 0 || codec == VideoCodecType.Unknown)
-                throw new NotSupportedException("找不到 H.264/H.265 視訊軌");
+            if (videoStreamIdx < 0 || videoCodec == VideoCodecType.Unknown)
+                throw new NotSupportedException($"{protoTag} 串流中找不到 H.264 / H.265 視訊軌");
 
+            var modeTag = playbackStartUnix > 0 ? "回放" : "即時";
             onStatus?.Invoke(new StreamStatusUpdate(
                 endpoint.Id, quality, StreamConnectionState.Streaming,
-                $"RTSP 串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));
+                $"{protoTag} {modeTag}串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));
 
             pkt = ffmpeg.av_packet_alloc();
+            filteredPkt = ffmpeg.av_packet_alloc();
+            long firstVideoPts = long.MinValue;
+            var streamStartUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
             while (!ct.IsCancellationRequested)
             {
                 var ret = ffmpeg.av_read_frame(fmtCtx, pkt);
@@ -96,20 +225,46 @@ public sealed unsafe class RtspFFmpegStreamClient : IDvrStreamClient
 
                 if (pkt->stream_index == videoStreamIdx && pkt->size > 0 && pkt->data != null)
                 {
-                    var payload = new byte[pkt->size];
-                    Marshal.Copy((nint)pkt->data, payload, 0, pkt->size);
-                    onVideoFrame(new EncodedVideoFrame
+                    if (bsfCtx != null)
+                    {
+                        if (ffmpeg.av_bsf_send_packet(bsfCtx, pkt) >= 0)
+                        {
+                            while (ffmpeg.av_bsf_receive_packet(bsfCtx, filteredPkt) >= 0)
+                            {
+                                EmitVideoPacket(
+                                    filteredPkt, endpoint.Id, channelIndex, videoCodec, width, height, fps,
+                                    quality, null, videoTimeBaseSec, playbackStartUnix, streamStartUtc,
+                                    ref firstVideoPts, onVideoFrame);
+                                ffmpeg.av_packet_unref(filteredPkt);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        EmitVideoPacket(
+                            pkt, endpoint.Id, channelIndex, videoCodec, width, height, fps,
+                            quality, annexBExtradata, videoTimeBaseSec, playbackStartUnix, streamStartUtc,
+                            ref firstVideoPts, onVideoFrame);
+                    }
+                }
+                else if (includeAudio && onAudioFrame is not null && pkt->stream_index == audioStreamIdx && pkt->size > 0 && pkt->data != null)
+                {
+                    var rawAudio = new byte[pkt->size];
+                    Marshal.Copy((nint)pkt->data, rawAudio, 0, rawAudio.Length);
+
+                    // Ensure raw AAC frames from RTSP/HLS have an ADTS header so AudioPacketDecoder decodes cleanly
+                    if (audioCodec == AudioCodecType.Aac && !HasAdtsHeader(rawAudio))
+                        rawAudio = PrependAdtsHeader(rawAudio, audioSampleRate, audioChannels);
+
+                    onAudioFrame(new EncodedAudioFrame
                     {
                         EndpointId = endpoint.Id,
                         ChannelIndex = channelIndex,
-                        Codec = codec,
-                        IsKeyFrame = (pkt->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0,
-                        Width = width,
-                        Height = height,
-                        Fps = 0,
+                        Codec = audioCodec,
+                        RawCodecId = (int)audioCodec,
+                        SampleRate = audioSampleRate,
                         Pts = pkt->pts > 0 ? (ulong)pkt->pts : 0,
-                        Quality = quality,
-                        Payload = payload
+                        Payload = rawAudio
                     });
                 }
 
@@ -119,12 +274,109 @@ public sealed unsafe class RtspFFmpegStreamClient : IDvrStreamClient
         finally
         {
             if (opts != null) ffmpeg.av_dict_free(&opts);
+            if (bsfCtx != null) ffmpeg.av_bsf_free(&bsfCtx);
+            if (filteredPkt != null) ffmpeg.av_packet_free(&filteredPkt);
             if (pkt != null) ffmpeg.av_packet_free(&pkt);
             if (fmtCtx != null) ffmpeg.avformat_close_input(&fmtCtx);
         }
     }
 
-    private static string BuildRtspUrl(DvrEndpoint ep, int channelIndex, StreamQualityProfile quality)
+    private static unsafe void EmitVideoPacket(
+        AVPacket* pkt,
+        string endpointId,
+        int channelIndex,
+        VideoCodecType codec,
+        int width,
+        int height,
+        int fps,
+        StreamQualityProfile quality,
+        byte[]? annexBExtradata,
+        double timeBaseSec,
+        long playbackStartUnix,
+        long streamStartUtc,
+        ref long firstVideoPts,
+        Action<EncodedVideoFrame> onVideoFrame)
+    {
+        if (pkt->size <= 0 || pkt->data == null)
+            return;
+
+        bool isKey = (pkt->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0;
+        byte[] payload;
+
+        if (isKey && annexBExtradata is { Length: > 0 })
+        {
+            payload = new byte[annexBExtradata.Length + pkt->size];
+            Buffer.BlockCopy(annexBExtradata, 0, payload, 0, annexBExtradata.Length);
+            Marshal.Copy((nint)pkt->data, payload, annexBExtradata.Length, pkt->size);
+        }
+        else
+        {
+            payload = new byte[pkt->size];
+            Marshal.Copy((nint)pkt->data, payload, 0, pkt->size);
+        }
+
+        long ptsVal = pkt->pts != ffmpeg.AV_NOPTS_VALUE ? pkt->pts : (pkt->dts != ffmpeg.AV_NOPTS_VALUE ? pkt->dts : 0);
+        if (firstVideoPts == long.MinValue && ptsVal >= 0)
+            firstVideoPts = ptsVal;
+
+        long blockUnix = 0;
+        if (playbackStartUnix > 0)
+        {
+            long elapsedSec = firstVideoPts != long.MinValue && ptsVal >= firstVideoPts
+                ? (long)Math.Max(0, (ptsVal - firstVideoPts) * timeBaseSec)
+                : Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - streamStartUtc);
+            blockUnix = playbackStartUnix + elapsedSec;
+        }
+
+        onVideoFrame(new EncodedVideoFrame
+        {
+            EndpointId = endpointId,
+            ChannelIndex = channelIndex,
+            Codec = codec,
+            IsKeyFrame = isKey,
+            Width = width,
+            Height = height,
+            Fps = fps,
+            Pts = ptsVal > 0 ? (ulong)ptsVal : 0,
+            BlockTimestampUnix = blockUnix,
+            Quality = quality,
+            Payload = payload
+        });
+    }
+
+    private static bool StartsWithAnnexBStartCode(ReadOnlySpan<byte> data) =>
+        (data.Length >= 4 && data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 1) ||
+        (data.Length >= 3 && data[0] == 0 && data[1] == 0 && data[2] == 1);
+
+    private static bool HasAdtsHeader(ReadOnlySpan<byte> data) =>
+        data.Length >= 7 && data[0] == 0xFF && (data[1] & 0xF0) == 0xF0;
+
+    private static byte[] PrependAdtsHeader(byte[] aacRaw, int sampleRate, int channels)
+    {
+        int freqIdx = sampleRate switch
+        {
+            96000 => 0, 88200 => 1, 64000 => 2, 48000 => 3,
+            44100 => 4, 32000 => 5, 24000 => 6, 22050 => 7,
+            16000 => 8, 12000 => 9, 11025 => 10, 8000 => 11,
+            7350 => 12, _ => 11
+        };
+        int frameLen = aacRaw.Length + 7;
+        int chanCfg = Math.Clamp(channels, 1, 2);
+        const int profile = 1; // AAC-LC (objectType 2 - 1)
+
+        var output = new byte[frameLen];
+        output[0] = 0xFF;
+        output[1] = 0xF1; // MPEG-4, Layer 0, no CRC
+        output[2] = (byte)((profile << 6) | (freqIdx << 2) | (chanCfg >> 2));
+        output[3] = (byte)(((chanCfg & 3) << 6) | (frameLen >> 11));
+        output[4] = (byte)((frameLen >> 3) & 0xFF);
+        output[5] = (byte)(((frameLen & 7) << 5) | 0x1F);
+        output[6] = 0xFC;
+        Buffer.BlockCopy(aacRaw, 0, output, 7, aacRaw.Length);
+        return output;
+    }
+
+    private static string BuildDefaultRtspUrl(DvrEndpoint ep, int channelIndex, StreamQualityProfile quality)
     {
         var template = quality == StreamQualityProfile.MainStream
             ? ep.RtspMainUrlTemplate
@@ -136,12 +388,14 @@ public sealed unsafe class RtspFFmpegStreamClient : IDvrStreamClient
             template = $"rtsp://{{user}}:{{pass}}@{{host}}:{{port}}/ch{{ch}}/{streamPath}";
         }
 
+        var ch1 = channelIndex + 1;
         return template
-            .Replace("{user}", Uri.EscapeDataString(ep.Username))
-            .Replace("{pass}", Uri.EscapeDataString(ep.Password))
+            .Replace("{user}", Uri.EscapeDataString(ep.Username ?? string.Empty))
+            .Replace("{pass}", Uri.EscapeDataString(ep.Password ?? string.Empty))
             .Replace("{host}", ep.Host)
-            .Replace("{port}", ep.Port.ToString())
-            .Replace("{ch}", (channelIndex + 1).ToString())
+            .Replace("{port}", (ep.RtspPort ?? (ep.Port > 0 ? ep.Port : 554)).ToString())
+            .Replace("{ch:D2}", ch1.ToString("D2"))
+            .Replace("{ch}", ch1.ToString())
             .Replace("{ch0}", channelIndex.ToString());
     }
 

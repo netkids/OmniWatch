@@ -13,7 +13,9 @@ public sealed partial class DvrEndpointItemViewModel : ObservableObject
     [ObservableProperty] private string _statusDotColor = "#475569";
 
     public string Title => Endpoint.DisplayLabel;
-    public string Subtitle => $"{Endpoint.Host}:{Endpoint.Port} · {(Endpoint.Protocol == DvrProtocolType.ICatchHttp ? "iCatch HTTP" : "RTSP")}";
+    public string Subtitle => Endpoint.Protocol == DvrProtocolType.HlsHttp
+        ? $"{Endpoint.Host} · {ProtocolPresets.GetProtocolDisplayTag(Endpoint.Protocol)}"
+        : $"{Endpoint.Host}:{Endpoint.Port} · {ProtocolPresets.GetProtocolDisplayTag(Endpoint.Protocol)}";
 
     public DvrEndpointItemViewModel(DvrEndpoint endpoint)
     {
@@ -24,7 +26,7 @@ public sealed partial class DvrEndpointItemViewModel : ObservableObject
     public void RebuildChannels()
     {
         Channels.Clear();
-        var count = Math.Clamp(Endpoint.ChannelCount, 1, 32);
+        var count = Math.Clamp(Endpoint.ChannelCount, 1, 36);
         for (var i = 0; i < count; i++)
         {
             Channels.Add(new DvrChannelItemViewModel(Endpoint, i));
