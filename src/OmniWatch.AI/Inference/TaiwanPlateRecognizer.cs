@@ -7,8 +7,10 @@ namespace OmniWatch.AI.Inference;
 
 /// <summary>
 /// Commercial-friendly (Apache-2.0) Taiwan License Plate Recognizer (ALPR)
-/// combining RapidOCR en_PP-OCRv3_det (DBNet text detection) + en_PP-OCRv3_rec (CTC text recognition)
-/// with Taiwan 6/7-character license plate normalization and OCR confusion correction.
+/// combining dedicated YOLOX-Tiny license plate detection (plate_yolox_tiny_640.onnx)
+/// + RapidOCR DBNet text detection fallback (en_PP-OCRv3_det)
+/// + PaddleOCR en_PP-OCRv4 / en_PP-OCRv3 CTC text recognition
+/// with Taiwan 5/6/7-character license plate normalization and OCR confusion correction.
 /// </summary>
 public sealed class TaiwanPlateRecognizer : IDisposable
 {
@@ -21,10 +23,11 @@ public sealed class TaiwanPlateRecognizer : IDisposable
     private static readonly float[] DetMean = [0.485f, 0.456f, 0.406f];
     private static readonly float[] DetStd = [0.229f, 0.224f, 0.225f];
 
-    private readonly InferenceSession _detSession;
+    private readonly YoloxPlateDetector? _plateDetector;
+    private readonly InferenceSession? _detSession;
     private readonly InferenceSession _recSession;
-    private readonly string _detInputName;
-    private readonly string _detOutputName;
+    private readonly string _detInputName = string.Empty;
+    private readonly string _detOutputName = string.Empty;
     private readonly string _recInputName;
     private readonly string _recOutputName;
     private readonly string[] _dictChars;
@@ -35,20 +38,47 @@ public sealed class TaiwanPlateRecognizer : IDisposable
     private bool _disposed;
 
     public string ExecutionProvider { get; }
+    public bool HasDedicatedPlateDetector => _plateDetector is not null;
+    public string OcrModelVersion { get; }
 
-    public TaiwanPlateRecognizer(string detModelPath, string recModelPath, string dictPath)
+    public TaiwanPlateRecognizer(
+        string? detModelPath,
+        string recModelPath,
+        string dictPath,
+        string? plateDetModelPath = null)
     {
-        if (!File.Exists(detModelPath))
-            throw new FileNotFoundException("找不到 OCR 文字偵測模型", detModelPath);
         if (!File.Exists(recModelPath))
             throw new FileNotFoundException("找不到 OCR 文字辨識模型", recModelPath);
 
-        (_detSession, var detEp) = YoloxPersonVehicleDetector.CreateSession(detModelPath);
-        (_recSession, _) = YoloxPersonVehicleDetector.CreateSession(recModelPath);
-        ExecutionProvider = detEp;
+        if (!string.IsNullOrWhiteSpace(plateDetModelPath) && File.Exists(plateDetModelPath))
+        {
+            try
+            {
+                _plateDetector = new YoloxPlateDetector(plateDetModelPath);
+            }
+            catch
+            {
+                _plateDetector = null;
+            }
+        }
 
-        _detInputName = _detSession.InputMetadata.Keys.First();
-        _detOutputName = _detSession.OutputMetadata.Keys.First();
+        string? detEp = null;
+        if (!string.IsNullOrWhiteSpace(detModelPath) && File.Exists(detModelPath))
+        {
+            (_detSession, detEp) = YoloxPersonVehicleDetector.CreateSession(detModelPath);
+            _detInputName = _detSession.InputMetadata.Keys.First();
+            _detOutputName = _detSession.OutputMetadata.Keys.First();
+        }
+
+        if (_plateDetector is null && _detSession is null)
+            throw new FileNotFoundException("找不到專用車牌偵測模型或 OCR 文字偵測模型", detModelPath ?? plateDetModelPath);
+
+        (_recSession, var recEp) = YoloxPersonVehicleDetector.CreateSession(recModelPath);
+        ExecutionProvider = _plateDetector?.ExecutionProvider ?? detEp ?? recEp;
+        OcrModelVersion = Path.GetFileName(recModelPath).Contains("v4", StringComparison.OrdinalIgnoreCase)
+            ? "PP-OCRv4"
+            : "PP-OCRv3";
+
         _recInputName = _recSession.InputMetadata.Keys.First();
         _recOutputName = _recSession.OutputMetadata.Keys.First();
 
@@ -159,17 +189,44 @@ public sealed class TaiwanPlateRecognizer : IDisposable
                 }
             }
 
-            // Strategy B: DBNet text-region detection inside ROI (when user drew ROI around car / bumper)
-            var textBoxes = DetectTextRegions(roiBgra, width, height, 0, 0, width, height);
-            foreach (var tb in textBoxes.Take(8))
+            // Strategy B: Dedicated YOLOX-Tiny license plate detector inside ROI (ideal for wide car / bumper ROIs)
+            if (_plateDetector is not null)
             {
-                if (tb.W < 14 || tb.H < 7) continue;
+                var plateBoxes = _plateDetector.DetectInRegion(roiBgra, width, height, 0, 0, width, height, confidenceThreshold: 0.22f);
+                foreach (var pb in plateBoxes.Take(4))
+                {
+                    int padX = Math.Max(2, (int)MathF.Round(pb.Width * 0.08f));
+                    int padY = Math.Max(2, (int)MathF.Round(pb.Height * 0.10f));
+                    int px1 = Math.Clamp(pb.X - padX, 0, width - 2);
+                    int py1 = Math.Clamp(pb.Y - padY, 0, height - 2);
+                    int px2 = Math.Clamp(pb.X + pb.Width + padX, px1 + 2, width);
+                    int py2 = Math.Clamp(pb.Y + pb.Height + padY, py1 + 2, height);
+                    int pw = px2 - px1;
+                    int ph = py2 - py1;
+                    if (pw < 14 || ph < 7) continue;
 
-                foreach (var (text, conf, branchNote) in RecognizeTextCropTopK(roiBgra, width, height, tb.X, tb.Y, tb.W, tb.H, enhanceNightContrast: false))
-                    RecordVote(text, conf, branchNote == "主解碼" ? "文字框定位" : $"文字框·{branchNote}");
+                    foreach (var (text, conf, branchNote) in RecognizeTextCropTopK(roiBgra, width, height, px1, py1, pw, ph, enhanceNightContrast: false))
+                        RecordVote(text, conf, branchNote == "主解碼" ? "專用車牌定位" : $"車牌定位·{branchNote}");
 
-                foreach (var (text, conf, branchNote) in RecognizeTextCropTopK(roiBgra, width, height, tb.X, tb.Y, tb.W, tb.H, enhanceNightContrast: true))
-                    RecordVote(text, conf, branchNote == "主解碼" ? "文字框夜間強化" : $"文字框強化·{branchNote}");
+                    foreach (var (text, conf, branchNote) in RecognizeTextCropTopK(roiBgra, width, height, px1, py1, pw, ph, enhanceNightContrast: true))
+                        RecordVote(text, conf, branchNote == "主解碼" ? "專用定位夜間強化" : $"車牌定位強化·{branchNote}");
+                }
+            }
+
+            // Strategy C: DBNet text-region detection inside ROI (fallback / complementary consensus)
+            if (_detSession is not null)
+            {
+                var textBoxes = DetectTextRegions(roiBgra, width, height, 0, 0, width, height);
+                foreach (var tb in textBoxes.Take(8))
+                {
+                    if (tb.W < 14 || tb.H < 7) continue;
+
+                    foreach (var (text, conf, branchNote) in RecognizeTextCropTopK(roiBgra, width, height, tb.X, tb.Y, tb.W, tb.H, enhanceNightContrast: false))
+                        RecordVote(text, conf, branchNote == "主解碼" ? "文字框定位" : $"文字框·{branchNote}");
+
+                    foreach (var (text, conf, branchNote) in RecognizeTextCropTopK(roiBgra, width, height, tb.X, tb.Y, tb.W, tb.H, enhanceNightContrast: true))
+                        RecordVote(text, conf, branchNote == "主解碼" ? "文字框夜間強化" : $"文字框強化·{branchNote}");
+                }
             }
 
             // Rank candidates by combined confidence + multi-pass consensus bonus
@@ -218,24 +275,100 @@ public sealed class TaiwanPlateRecognizer : IDisposable
         {
             if (_disposed) return null;
 
-            var best = TryFindPlateInRoi(bgra, frameWidth, frameHeight, vx1, vy1, roiW, roiH);
-            if (best is not null && best.Confidence >= 0.72f)
-                return best;
+            PlateRecognitionResult? best = null;
 
-            // Bumper Zoom Fallback: for smaller / nighttime vehicles where the plate is tiny in the full car ROI,
-            // zoom into the lower 40%..98% bumper zone (front/rear license plate area) and re-run detection!
-            int by1 = Math.Clamp(vy1 + (int)(roiH * 0.38f), 0, frameHeight - 2);
-            int by2 = Math.Clamp(vy2 + (int)(roiH * 0.04f), by1 + 2, frameHeight);
-            int bH = by2 - by1;
-            if (bH >= 20 && bH < roiH * 0.85f)
+            // Stage 1: Dedicated YOLOX-Tiny license plate detector (immune to truck body lettering & signage)
+            if (_plateDetector is not null)
             {
-                var bumperBest = TryFindPlateInRoi(bgra, frameWidth, frameHeight, vx1, by1, roiW, bH);
-                if (bumperBest is not null && (best is null || bumperBest.Confidence > best.Confidence))
-                    best = bumperBest;
+                best = TryFindPlateWithDedicatedDetector(bgra, frameWidth, frameHeight, vx1, vy1, roiW, roiH);
+                if (best is not null && best.Confidence >= 0.72f)
+                    return best;
+            }
+
+            // Stage 2: DBNet text detection fallback (full vehicle ROI + lower bumper zoom)
+            if (_detSession is not null)
+            {
+                var dbBest = TryFindPlateInRoi(bgra, frameWidth, frameHeight, vx1, vy1, roiW, roiH);
+                if (dbBest is not null && (best is null || dbBest.Confidence > best.Confidence))
+                    best = dbBest;
+                if (best is not null && best.Confidence >= 0.72f)
+                    return best;
+
+                // Bumper Zoom Fallback: for smaller / nighttime vehicles where the plate is tiny in the full car ROI,
+                // zoom into the lower 40%..98% bumper zone (front/rear license plate area) and re-run detection!
+                int by1 = Math.Clamp(vy1 + (int)(roiH * 0.38f), 0, frameHeight - 2);
+                int by2 = Math.Clamp(vy2 + (int)(roiH * 0.04f), by1 + 2, frameHeight);
+                int bH = by2 - by1;
+                if (bH >= 20 && bH < roiH * 0.85f)
+                {
+                    var bumperBest = TryFindPlateInRoi(bgra, frameWidth, frameHeight, vx1, by1, roiW, bH);
+                    if (bumperBest is not null && (best is null || bumperBest.Confidence > best.Confidence))
+                        best = bumperBest;
+                }
             }
 
             return best;
         }
+    }
+
+    private PlateRecognitionResult? TryFindPlateWithDedicatedDetector(
+        byte[] bgra,
+        int frameWidth,
+        int frameHeight,
+        int roiX,
+        int roiY,
+        int roiW,
+        int roiH)
+    {
+        var plateBoxes = _plateDetector!.DetectInRegion(bgra, frameWidth, frameHeight, roiX, roiY, roiW, roiH, confidenceThreshold: 0.25f);
+        if (plateBoxes.Count == 0)
+            return null;
+
+        PlateRecognitionResult? best = null;
+        float bestScore = 0f;
+
+        foreach (var pb in plateBoxes.Take(4))
+        {
+            // Gentle padding ensures leading/trailing characters of 7-char Taiwan plates are never clipped
+            int padX = Math.Max(2, (int)MathF.Round(pb.Width * 0.08f));
+            int padY = Math.Max(2, (int)MathF.Round(pb.Height * 0.10f));
+            int px1 = Math.Clamp(roiX + pb.X - padX, 0, frameWidth - 2);
+            int py1 = Math.Clamp(roiY + pb.Y - padY, 0, frameHeight - 2);
+            int px2 = Math.Clamp(roiX + pb.X + pb.Width + padX, px1 + 2, frameWidth);
+            int py2 = Math.Clamp(roiY + pb.Y + pb.Height + padY, py1 + 2, frameHeight);
+
+            int pw = px2 - px1;
+            int ph = py2 - py1;
+            if (pw < 14 || ph < 7)
+                continue;
+
+            var (rawText, recConf) = RecognizeTextCrop(bgra, frameWidth, frameHeight, px1, py1, pw, ph, enhanceNightContrast: false);
+            TryUpdateBest(rawText, recConf, px1, py1, pw, ph, frameWidth, frameHeight, ref best, ref bestScore);
+
+            if (best is null || recConf < 0.80f)
+            {
+                var (enhText, enhConf) = RecognizeTextCrop(bgra, frameWidth, frameHeight, px1, py1, pw, ph, enhanceNightContrast: true);
+                TryUpdateBest(enhText, enhConf, px1, py1, pw, ph, frameWidth, frameHeight, ref best, ref bestScore);
+            }
+
+            // Tight inner crop pass (strips dark license plate border frame if needed)
+            if (best is null || best.Confidence < 0.72f)
+            {
+                int ix1 = Math.Clamp(roiX + pb.X, 0, frameWidth - 2);
+                int iy1 = Math.Clamp(roiY + pb.Y, 0, frameHeight - 2);
+                int ix2 = Math.Clamp(roiX + pb.X + pb.Width, ix1 + 2, frameWidth);
+                int iy2 = Math.Clamp(roiY + pb.Y + pb.Height, iy1 + 2, frameHeight);
+                int iw = ix2 - ix1;
+                int ih = iy2 - iy1;
+                if (iw >= 14 && ih >= 7 && (iw != pw || ih != ph))
+                {
+                    var (innerText, innerConf) = RecognizeTextCrop(bgra, frameWidth, frameHeight, ix1, iy1, iw, ih, enhanceNightContrast: true);
+                    TryUpdateBest(innerText, innerConf, ix1, iy1, iw, ih, frameWidth, frameHeight, ref best, ref bestScore);
+                }
+            }
+        }
+
+        return best;
     }
 
     private PlateRecognitionResult? TryFindPlateInRoi(
@@ -320,6 +453,9 @@ public sealed class TaiwanPlateRecognizer : IDisposable
 
     private List<PixelRect> DetectTextRegions(byte[] bgra, int frameWidth, int frameHeight, int roiX, int roiY, int roiW, int roiH)
     {
+        if (_detSession is null)
+            return [];
+
         float scale = MathF.Min(DetW / (float)roiW, DetH / (float)roiH);
         int dstW = Math.Clamp((int)MathF.Round(roiW * scale), 1, DetW);
         int dstH = Math.Clamp((int)MathF.Round(roiH * scale), 1, DetH);
@@ -842,7 +978,8 @@ public sealed class TaiwanPlateRecognizer : IDisposable
         _disposed = true;
         lock (_inferLock)
         {
-            _detSession.Dispose();
+            _plateDetector?.Dispose();
+            _detSession?.Dispose();
             _recSession.Dispose();
         }
     }

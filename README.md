@@ -238,7 +238,7 @@ OmniWatch 支援兩種高安全官方授權模式，**發行包內皆完全不�
 - [ ] `IOTCAPIs.dll`、`P2PTunnelAPIs.dll`（及選配 `TUTKGlobalAPIs.dll`）
 - [ ] **確認目錄中不含任何 `*.lic` 明文金鑰檔**（金鑰已加密內嵌於 `OmniWatch.Protocols.dll`）
 - [ ] `ffmpeg/avcodec-62.dll`、`avformat-62.dll`、`avutil-60.dll`、`swscale-9.dll`、`swresample-6.dll`（確認為 **LGPL** build）
-- [ ] `models/yolox_s.onnx`、`en_ppocr_v3_det.onnx`、`en_ppocr_v3_rec.onnx`、`en_dict.txt`（Apache-2.0）
+- [ ] `models/yolox_s.onnx`、`plate_yolox_tiny_640.onnx`、`en_ppocr_v3_det.onnx`、`en_ppocr_v4_rec.onnx`、`en_dict.txt`（Apache-2.0）
 - [ ] `onnxruntime.dll`（ONNX Runtime DirectML GPU 加速庫）
 - [ ] `THIRD_PARTY_NOTICES.md`（請官方於正式發佈前補列 TUTK Kalay SDK 商業授權聲明）
 - [ ] 現場網路允許客戶端對外 **UDP 出站連線**（供 P2P 打洞；備援 TCP 443/80 Relay）

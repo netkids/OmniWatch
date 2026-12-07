@@ -31,9 +31,13 @@ OmniWatch uses the following open-source libraries and AI models under commercia
    - License: Apache License 2.0
    - Source: Megvii YOLOX / OpenCV Zoo (`opencv/opencv_zoo`)
 
-8. **PP-OCRv3 English Detection & Recognition Models (`en_PP-OCRv3_det_infer.onnx`, `en_PP-OCRv3_rec_infer.onnx`, `en_dict.txt`)**
+8. **YOLOX-Tiny Dedicated License Plate Detection Model (`plate_yolox_tiny_640.onnx`)**
    - License: Apache License 2.0
-   - Source: PaddleOCR / RapidOCR (`PaddlePaddle/PaddleOCR`, `SWHL/RapidOCR`)
+   - Source: open-lpr (`faisalthaheem/open-lpr-models`, trained on Megvii YOLOX Apache-2.0 — zero AGPL dependencies)
+
+9. **PP-OCRv3 Detection & PP-OCRv4 English Recognition Models (`en_PP-OCRv3_det_infer.onnx`, `en_PP-OCRv4_rec_infer.onnx`, `en_dict.txt`)**
+   - License: Apache License 2.0
+   - Source: PaddleOCR / RapidOCR / CnOCR (`PaddlePaddle/PaddleOCR`, `SWHL/RapidOCR`, `breezedeus/cnocr-ppocr-en_PP-OCRv4`)
 
 ---
 
@@ -41,13 +45,13 @@ OmniWatch uses the following open-source libraries and AI models under commercia
 
 OmniWatch provides clean dynamic runtime loading (`NativeLibrary.TryLoad`) interfaces for the following proprietary vendor SDKs. **No binary DLLs, headers, or license keys from these vendors are included in this repository or in public OmniWatch releases.** Users or authorized commercial partners who drop these DLLs into local plugin directories must obtain them directly from the respective vendors and comply with each vendor's license terms:
 
-9. **ThroughTek (TUTK) Kalay P2P SDK** (`IOTCAPIs.dll`, `P2PTunnelAPIs.dll`, `TUTKGlobalAPIs.dll`)
-   - Commercial proprietary SDK by ThroughTek Co., Ltd. (Requires official TUTK license key / cloud provisioning).
+10. **ThroughTek (TUTK) Kalay P2P SDK** (`IOTCAPIs.dll`, `P2PTunnelAPIs.dll`, `TUTKGlobalAPIs.dll`)
+    - Commercial proprietary SDK by ThroughTek Co., Ltd. (Requires official TUTK license key / cloud provisioning).
 
-10. **Hikvision Device Network SDK (`HCNetSDK.dll`, `HCCore.dll`, `HCNetSDKCom\*.dll`)**
+11. **Hikvision Device Network SDK (`HCNetSDK.dll`, `HCCore.dll`, `HCNetSDKCom\*.dll`)**
     - Proprietary SDK by Hangzhou Hikvision Digital Technology Co., Ltd.
     - Dynamically loaded at runtime from `hikvision\` or `%APPDATA%\OmniWatch\hikvision\` when direct TCP port 8000 or EZVIZ / Hik-Connect cloud serial-number access is used.
 
-11. **Dahua Device Network SDK (`dhnetsdk.dll` / `netsdk.dll`, `dhconfigsdk.dll`, `avnetsdk.dll`)**
+12. **Dahua Device Network SDK (`dhnetsdk.dll` / `netsdk.dll`, `dhconfigsdk.dll`, `avnetsdk.dll`)**
     - Proprietary SDK by Zhejiang Dahua Technology Co., Ltd.
     - Dynamically loaded at runtime from `dahua\` or `%APPDATA%\OmniWatch\dahua\` when direct TCP port 37777 access is used.

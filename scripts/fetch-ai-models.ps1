@@ -20,16 +20,22 @@ $models = @(
         MinBytes = 10000000
     },
     @{
+        Name = "plate_yolox_tiny_640.onnx"
+        Desc = "open-lpr YOLOX-Tiny 專用車牌定位模型 (Apache-2.0)"
+        Url  = "https://huggingface.co/faisalthaheem/open-lpr-models/resolve/main/onnx/plate_yolox_tiny_640.onnx"
+        MinBytes = 15000000
+    },
+    @{
         Name = "en_ppocr_v3_det.onnx"
-        Desc = "RapidOCR PP-OCRv3 英文/數字文字框偵測 (Apache-2.0)"
+        Desc = "RapidOCR PP-OCRv3 文字框偵測備援模型 (Apache-2.0)"
         Url  = "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/en_PP-OCRv3_det_infer.onnx"
         MinBytes = 500000
     },
     @{
-        Name = "en_ppocr_v3_rec.onnx"
-        Desc = "RapidOCR PP-OCRv3 英文/數字文字辨識 (Apache-2.0)"
-        Url  = "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv3/en_PP-OCRv3_rec_infer.onnx"
-        MinBytes = 1000000
+        Name = "en_ppocr_v4_rec.onnx"
+        Desc = "PaddleOCR PP-OCRv4 英文/數字文字辨識模型 (Apache-2.0)"
+        Url  = "https://huggingface.co/breezedeus/cnocr-ppocr-en_PP-OCRv4/resolve/main/en_PP-OCRv4_rec_infer.onnx"
+        MinBytes = 5000000
     },
     @{
         Name = "en_dict.txt"

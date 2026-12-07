@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Version = "1.0.0",
     [string]$Configuration = "Release",
     [string]$TutkLicenseKey = "",
@@ -64,14 +64,33 @@ function Copy-OrFetchFfmpeg([string]$TargetFfmpegDir) {
 }
 
 function Copy-OrFetchModels([string]$TargetModelsDir) {
+    $requiredModels = @(
+        "yolox_s.onnx",
+        "plate_yolox_tiny_640.onnx",
+        "en_ppocr_v3_det.onnx",
+        "en_ppocr_v4_rec.onnx",
+        "en_dict.txt"
+    )
     $candidates = @(
         (Join-Path $debugBinDir "models"),
         (Join-Path $publishDir "models")
     )
     foreach ($src in $candidates) {
-        if ((Test-Path $src) -and (Test-Path (Join-Path $src "yolox_s.onnx"))) {
+        $hasAll = (Test-Path $src)
+        if ($hasAll) {
+            foreach ($m in $requiredModels) {
+                if (-not (Test-Path (Join-Path $src $m))) {
+                    $hasAll = $false
+                    break
+                }
+            }
+        }
+        if ($hasAll) {
+            New-Item -ItemType Directory -Force -Path $TargetModelsDir | Out-Null
             if ([System.IO.Path]::GetFullPath($src) -ne [System.IO.Path]::GetFullPath($TargetModelsDir)) {
-                Copy-Item -Recurse -Force $src $TargetModelsDir
+                foreach ($m in $requiredModels) {
+                    Copy-Item -Force (Join-Path $src $m) (Join-Path $TargetModelsDir $m)
+                }
             }
             return
         }

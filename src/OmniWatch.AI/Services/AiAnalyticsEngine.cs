@@ -111,15 +111,23 @@ public sealed class AiAnalyticsEngine : IDisposable
             try
             {
                 _detector = new YoloxPersonVehicleDetector(yoloxPath);
+                var plateDetPath = Path.Combine(dir, "plate_yolox_tiny_640.onnx");
                 var detPath = Path.Combine(dir, "en_ppocr_v3_det.onnx");
-                var recPath = Path.Combine(dir, "en_ppocr_v3_rec.onnx");
+                var recV4Path = Path.Combine(dir, "en_ppocr_v4_rec.onnx");
+                var recV3Path = Path.Combine(dir, "en_ppocr_v3_rec.onnx");
+                var recPath = File.Exists(recV4Path) ? recV4Path : recV3Path;
                 var dictPath = Path.Combine(dir, "en_dict.txt");
 
-                if (File.Exists(detPath) && File.Exists(recPath))
+                bool hasAnyPlateLocator = File.Exists(plateDetPath) || File.Exists(detPath);
+                if (hasAnyPlateLocator && File.Exists(recPath))
                 {
                     try
                     {
-                        _plateRecognizer = new TaiwanPlateRecognizer(detPath, recPath, dictPath);
+                        _plateRecognizer = new TaiwanPlateRecognizer(
+                            File.Exists(detPath) ? detPath : null,
+                            recPath,
+                            dictPath,
+                            File.Exists(plateDetPath) ? plateDetPath : null);
                     }
                     catch
                     {
@@ -129,7 +137,9 @@ public sealed class AiAnalyticsEngine : IDisposable
 
                 IsInitialized = true;
                 StatusMessage = _plateRecognizer is not null
-                    ? $"AI 就緒 ({_detector.ExecutionProvider}) · 人/車/台灣車牌"
+                    ? (_plateRecognizer.HasDedicatedPlateDetector
+                        ? $"AI 就緒 ({_detector.ExecutionProvider}) · 人/車/專用車牌定位 ＋ {_plateRecognizer.OcrModelVersion}"
+                        : $"AI 就緒 ({_detector.ExecutionProvider}) · 人/車/台灣車牌 ({_plateRecognizer.OcrModelVersion})")
                     : $"AI 就緒 ({_detector.ExecutionProvider}) · 人/車偵測";
 
                 _workerTask = Task.Run(() => WorkerLoopAsync(_cts.Token));
