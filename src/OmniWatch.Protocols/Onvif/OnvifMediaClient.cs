@@ -37,7 +37,7 @@ public static class OnvifMediaClient
         StreamQualityProfile quality,
         CancellationToken ct)
     {
-        var cacheKey = $"{endpoint.Id}|{endpoint.Host}:{endpoint.Port}|{endpoint.Username}";
+        var cacheKey = $"{endpoint.Id}|{endpoint.Host}:{endpoint.Port}|{endpoint.UseTls}|{endpoint.OnvifServiceUrl}|{endpoint.Username}";
         if (!UriCache.TryGetValue(cacheKey, out var cached) || DateTime.UtcNow >= cached.ExpiresUtc)
         {
             var channels = await FetchChannelStreamUrisAsync(endpoint, ct).ConfigureAwait(false);
@@ -51,7 +51,7 @@ public static class OnvifMediaClient
         var idx = Math.Clamp(channelIndex, 0, cached.Channels.Count - 1);
         var pair = cached.Channels[idx];
         var rawUri = quality == StreamQualityProfile.MainStream ? pair.MainUri : pair.SubUri;
-        return InjectCredentialsIntoRtspUri(rawUri, endpoint.Username, endpoint.Password);
+        return RewriteRtspUriForEndpoint(rawUri, endpoint);
     }
 
     public static void InvalidateCache(string endpointId)
@@ -86,7 +86,7 @@ public static class OnvifMediaClient
             : $"{scheme}://{endpoint.Host}:{endpoint.Port}/onvif/device_service";
 
         var clockOffset = await TryGetClockOffsetAsync(deviceUrl, ct).ConfigureAwait(false);
-        var cacheKey = $"{endpoint.Id}|{endpoint.Host}:{endpoint.Port}|{endpoint.Username}";
+        var cacheKey = $"{endpoint.Id}|{endpoint.Host}:{endpoint.Port}|{endpoint.UseTls}|{endpoint.OnvifServiceUrl}|{endpoint.Username}";
 
         if (!ReplayCache.TryGetValue(cacheKey, out var cached) || DateTime.UtcNow >= cached.ExpiresUtc)
         {
@@ -111,7 +111,7 @@ public static class OnvifMediaClient
         if (string.IsNullOrWhiteSpace(rawReplayUri))
             throw new IOException($"ONVIF Profile G GetReplayUri 未回傳有效回放串流網址（Token={recordingToken}）");
 
-        return InjectCredentialsIntoRtspUri(rawReplayUri, endpoint.Username, endpoint.Password);
+        return RewriteRtspUriForEndpoint(rawReplayUri, endpoint);
     }
 
     private static async Task<(string RecordingUrl, string ReplayUrl)> DiscoverProfileGServicesAsync(
@@ -139,9 +139,9 @@ public static class OnvifMediaClient
                     continue;
 
                 if (ns.Contains("/recording/", StringComparison.OrdinalIgnoreCase))
-                    recUrl = xaddr;
+                    recUrl = RewriteServiceXAddr(xaddr, deviceUrl);
                 else if (ns.Contains("/replay/", StringComparison.OrdinalIgnoreCase))
-                    replayUrl = xaddr;
+                    replayUrl = RewriteServiceXAddr(xaddr, deviceUrl);
             }
         }
         catch
@@ -323,7 +323,7 @@ public static class OnvifMediaClient
             var mediaNode = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Media");
             var xaddr = mediaNode?.Descendants().FirstOrDefault(e => e.Name.LocalName == "XAddr")?.Value?.Trim();
             if (!string.IsNullOrWhiteSpace(xaddr) && Uri.TryCreate(xaddr, UriKind.Absolute, out _))
-                return xaddr;
+                return RewriteServiceXAddr(xaddr, deviceUrl);
         }
         catch
         {
@@ -455,19 +455,83 @@ public static class OnvifMediaClient
             """;
     }
 
-    private static string InjectCredentialsIntoRtspUri(string uri, string username, string password)
+    /// <summary>
+    /// Rewrites an ONVIF service XAddr (e.g. Media / Recording / Replay) returned by a device behind NAT
+    /// or OmniTunnel so its scheme/host/port match the reachable <paramref name="deviceUrl"/> while keeping
+    /// the device-reported service path and query.
+    /// </summary>
+    private static string RewriteServiceXAddr(string xaddr, string deviceUrl)
     {
-        if (string.IsNullOrWhiteSpace(uri) || string.IsNullOrWhiteSpace(username))
-            return uri;
+        if (!Uri.TryCreate(xaddr, UriKind.Absolute, out var xaddrUri) ||
+            !Uri.TryCreate(deviceUrl, UriKind.Absolute, out var deviceUri))
+        {
+            return xaddr;
+        }
 
-        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || !string.IsNullOrEmpty(parsed.UserInfo))
-            return uri;
+        // Same non-loopback LAN host: preserve device-reported port in case Media runs on an alternate local port
+        bool sameLanHost = !deviceUri.IsLoopback &&
+            string.Equals(xaddrUri.Host, deviceUri.Host, StringComparison.OrdinalIgnoreCase);
 
-        var u = Uri.EscapeDataString(username);
-        var p = Uri.EscapeDataString(password ?? string.Empty);
-        var schemePrefix = $"{parsed.Scheme}://";
-        return uri.StartsWith(schemePrefix, StringComparison.OrdinalIgnoreCase)
-            ? $"{schemePrefix}{u}:{p}@{uri[schemePrefix.Length..]}"
-            : uri;
+        var ub = new UriBuilder(xaddrUri)
+        {
+            Scheme = deviceUri.Scheme,
+            Host = deviceUri.Host,
+            Port = sameLanHost && xaddrUri.Port > 0 ? xaddrUri.Port : deviceUri.Port
+        };
+        return ub.Uri.ToString();
+    }
+
+    /// <summary>
+    /// Rewrites an ONVIF-discovered RTSP URI for NAT / DDNS / OmniTunnel reachability:
+    /// 1) Replaces the device's internal LAN host with <see cref="DvrEndpoint.Host"/>.
+    /// 2) Preserves the ONVIF-discovered RTSP port when <see cref="DvrEndpoint.RtspPort"/> is blank,
+    ///    or overrides it when the user configured a custom NAT / forwarded RTSP port.
+    /// 3) Injects credentials when absent, while keeping the raw path and query string intact.
+    /// </summary>
+    private static string RewriteRtspUriForEndpoint(string rawUri, DvrEndpoint endpoint)
+    {
+        if (string.IsNullOrWhiteSpace(rawUri) || !Uri.TryCreate(rawUri, UriKind.Absolute, out var parsed))
+            return rawUri;
+
+        int schemeEnd = rawUri.IndexOf("://", StringComparison.Ordinal);
+        if (schemeEnd < 0)
+            return rawUri;
+
+        int authorityStart = schemeEnd + 3;
+        int suffixStart = rawUri.IndexOfAny(['/', '?'], authorityStart);
+        string pathAndQuery = suffixStart >= 0 ? rawUri[suffixStart..] : string.Empty;
+
+        // Credentials: preserve existing userinfo if present, otherwise inject endpoint credentials
+        string userInfo;
+        if (!string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            userInfo = parsed.UserInfo;
+        }
+        else if (!string.IsNullOrWhiteSpace(endpoint.Username))
+        {
+            var u = Uri.EscapeDataString(endpoint.Username);
+            var p = Uri.EscapeDataString(endpoint.Password ?? string.Empty);
+            userInfo = $"{u}:{p}";
+        }
+        else
+        {
+            userInfo = string.Empty;
+        }
+
+        // Host: rewrite internal LAN IP reported by NVR to the reachable endpoint.Host (WAN/DDNS/127.0.0.1)
+        string host = !string.IsNullOrWhiteSpace(endpoint.Host)
+            ? endpoint.Host.Trim()
+            : parsed.Host;
+        if (host.Contains(':') && !host.StartsWith('['))
+            host = $"[{host}]";
+
+        // Port: override only when user explicitly set RtspPort; otherwise preserve ONVIF-discovered port
+        int defaultSchemePort = string.Equals(parsed.Scheme, "rtsps", StringComparison.OrdinalIgnoreCase) ? 322 : 554;
+        int effectivePort = endpoint.RtspPort is >= 1 and <= 65535
+            ? endpoint.RtspPort.Value
+            : (parsed.Port > 0 ? parsed.Port : defaultSchemePort);
+
+        string authPrefix = string.IsNullOrEmpty(userInfo) ? string.Empty : $"{userInfo}@";
+        return $"{parsed.Scheme}://{authPrefix}{host}:{effectivePort}{pathAndQuery}";
     }
 }

@@ -97,6 +97,9 @@ public static class ProtocolPresets
         DvrProtocolType.Onvif => 80,
         DvrProtocolType.HlsHttp => 80,
         DvrProtocolType.TutkP2p => 80,
+        DvrProtocolType.Hikvision => 8000,
+        DvrProtocolType.Dahua => 37777,
+        DvrProtocolType.XMeye => 34567,
         _ => 554
     };
 }

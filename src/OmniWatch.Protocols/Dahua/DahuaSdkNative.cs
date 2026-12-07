@@ -327,7 +327,51 @@ public static class DahuaSdkNative
             : null;
     }
 
-    private static bool TryLoadSdk(out IntPtr handle, out string? loadedDir)
+    public static string GetRecommendedInstallDirectory()
+    {
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+            return Path.Combine(envDataDir.Trim(), "dahua");
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "OmniWatch",
+            "dahua");
+    }
+
+    /// <summary>
+    /// Lightweight file-system probe to check whether Dahua dhnetsdk.dll / netsdk.dll is present
+    /// in any supported SDK directory without loading or initializing native libraries on the UI thread.
+    /// </summary>
+    public static bool DetectInstalledSdk(out string? detectedDir)
+    {
+        lock (SyncLock)
+        {
+            if (_initialized && _sdkHandle != IntPtr.Zero && !string.IsNullOrWhiteSpace(LoadedDirectory))
+            {
+                detectedDir = LoadedDirectory;
+                return true;
+            }
+        }
+
+        string[] candidateNames = ["dhnetsdk.dll", "netsdk.dll"];
+        foreach (var dir in GetSearchDirectories())
+        {
+            foreach (var fileName in candidateNames)
+            {
+                if (File.Exists(Path.Combine(dir, fileName)))
+                {
+                    detectedDir = dir;
+                    return true;
+                }
+            }
+        }
+
+        detectedDir = null;
+        return false;
+    }
+
+    private static List<string> GetSearchDirectories()
     {
         var dirs = new List<string>();
         void AddDir(string? d)
@@ -351,9 +395,13 @@ public static class DahuaSdkNative
         if (!string.IsNullOrWhiteSpace(envDataDir))
             AddDir(Path.Combine(envDataDir, "dahua"));
         AddDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "dahua"));
+        return dirs;
+    }
 
+    private static bool TryLoadSdk(out IntPtr handle, out string? loadedDir)
+    {
         string[] candidateNames = ["dhnetsdk.dll", "netsdk.dll"];
-        foreach (var dir in dirs)
+        foreach (var dir in GetSearchDirectories())
         {
             foreach (var fileName in candidateNames)
             {

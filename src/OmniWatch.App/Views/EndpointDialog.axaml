@@ -60,24 +60,70 @@
         <TextBlock Grid.Row="0" Grid.Column="0" Text="名稱 / 別名" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
         <TextBox Grid.Row="0" Grid.Column="2" x:Name="NameBox" Watermark="例如：總公司 NVR / 大門口攝影機" Margin="0,0,0,10" />
 
-        <TextBlock Grid.Row="1" Grid.Column="0" Text="協定類型" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
-        <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ProtocolBox" HorizontalAlignment="Stretch" SelectedIndex="0" Margin="0,0,0,10" SelectionChanged="OnProtocolSelectionChanged">
-          <ComboBoxItem Tag="ICatchHttp" Content="iCatch / iWatchDVR HTTP (net_video.cgi · 支援回放)" />
-          <ComboBoxItem Tag="Onvif" Content="ONVIF 標準協定 (Profile S/G · 自動主子碼流 ＋ 遠端回放)" />
-          <ComboBoxItem Tag="Hikvision" Content="Hikvision 海康威視 / 螢石 (RTSP ＋ 8000埠 SDK · 支援回放)" />
-          <ComboBoxItem Tag="Dahua" Content="Dahua 大華 / IMOU (RTSP ＋ 37777埠 SDK · 支援回放)" />
-          <ComboBoxItem Tag="XMeye" Content="XMeye 雄邁 / iCSee (RTSP ＋ DVRIP 34567 · 支援回放)" />
-          <ComboBoxItem Tag="Uniview" Content="Uniview 宇視 UNV (RTSP · 支援回放)" />
-          <ComboBoxItem Tag="Rtsp" Content="標準 RTSP (TCP · 支援 15 品牌範本快選)" />
-          <ComboBoxItem Tag="HlsHttp" Content="HLS (.m3u8) / HTTP-FLV 網路公開串流" />
-          <ComboBoxItem Tag="TutkP2p" Content="TUTK Kalay P2P (20 碼裝置 UID)" />
-        </ComboBox>
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="協定類型" VerticalAlignment="Top" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,7,0,10" />
+        <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6" Margin="0,0,0,10">
+          <ComboBox x:Name="ProtocolBox" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="OnProtocolSelectionChanged">
+            <ComboBoxItem Tag="ICatchHttp" Content="iCatch / iWatchDVR HTTP (net_video.cgi · 支援回放)" />
+            <ComboBoxItem Tag="Onvif" Content="ONVIF 標準協定 (Profile S/G · 自動主子碼流 ＋ 遠端回放)" />
+            <ComboBoxItem Tag="Hikvision" Content="Hikvision 海康威視 / 螢石 (RTSP ＋ 8000埠 SDK · 支援回放)" />
+            <ComboBoxItem Tag="Dahua" Content="Dahua 大華 / IMOU (RTSP ＋ 37777埠 SDK · 支援回放)" />
+            <ComboBoxItem Tag="XMeye" Content="XMeye 雄邁 / iCSee (RTSP ＋ DVRIP 34567 · 支援回放)" />
+            <ComboBoxItem Tag="Uniview" Content="Uniview 宇視 UNV (RTSP · 支援回放)" />
+            <ComboBoxItem Tag="Rtsp" Content="標準 RTSP (TCP · 支援 15 品牌範本快選)" />
+            <ComboBoxItem Tag="HlsHttp" Content="HLS (.m3u8) / HTTP-FLV 網路公開串流" />
+            <ComboBoxItem Tag="TutkP2p" Content="TUTK Kalay P2P (20 碼裝置 UID)" />
+          </ComboBox>
 
-        <TextBlock Grid.Row="2" Grid.Column="0" Text="主機 / IP" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
-        <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="*,8,84,8,92" Margin="0,0,0,10">
-          <TextBox Grid.Column="0" x:Name="HostBox" Watermark="192.168.1.100 或 DDNS" />
-          <TextBox Grid.Column="2" x:Name="PortBox" Text="80" Watermark="Port" ToolTip.Tip="主要連線埠（HTTP/ONVIF 預設 80；RTSP 預設 554）" />
-          <TextBox Grid.Column="4" x:Name="RtspPortBox" Watermark="RTSP埠" ToolTip.Tip="選填：當主要埠為管理埠 (80/8000) 時可獨立指定 RTSP 埠（留空預設 554）" />
+          <!-- Automatic Native SDK Status Banner (shown for Hikvision / Dahua / TUTK) -->
+          <Border x:Name="SdkStatusBanner"
+                  IsVisible="False"
+                  Background="#261A0A"
+                  BorderBrush="#D97706"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,7">
+            <StackPanel Spacing="5">
+              <TextBlock x:Name="SdkStatusTitleText"
+                         FontSize="{DynamicResource FontSizeSm}"
+                         FontWeight="SemiBold"
+                         Foreground="#FBBF24"
+                         TextWrapping="Wrap" />
+              <TextBlock x:Name="SdkStatusDetailText"
+                         FontSize="{DynamicResource FontSizeXs}"
+                         Foreground="#FDE68A"
+                         TextWrapping="Wrap" />
+              <StackPanel x:Name="SdkActionButtonsPanel" Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                <Button x:Name="OpenSdkFolderButton"
+                        Content="📂 開啟 SDK 放置資料夾"
+                        Classes="tool"
+                        Padding="8,3"
+                        FontSize="{DynamicResource FontSizeXs}"
+                        Click="OnOpenSdkFolderClick" />
+                <Button x:Name="RecheckSdkButton"
+                        Content="↻ 重新偵測"
+                        Classes="tool"
+                        Padding="8,3"
+                        FontSize="{DynamicResource FontSizeXs}"
+                        Click="OnRecheckSdkClick" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <TextBlock Grid.Row="2" Grid.Column="0" x:Name="HostRowLabel" Text="主機 / IP" VerticalAlignment="Bottom" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,17" />
+        <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,10">
+          <StackPanel Grid.Column="0" Spacing="3">
+            <TextBlock x:Name="HostFieldHeader" Text="主機位址 / IP / DDNS" FontSize="11" Foreground="#64748B" />
+            <TextBox x:Name="HostBox" Watermark="192.168.1.100 或 DDNS" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" x:Name="PortFieldPanel" Spacing="3" Margin="8,0,0,0" Width="96">
+            <TextBlock x:Name="PortFieldHeader" Text="HTTP 埠" FontSize="11" Foreground="#38BDF8" />
+            <TextBox x:Name="PortBox" Text="80" Watermark="80" ToolTip.Tip="主要連線埠" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" x:Name="RtspPortFieldPanel" Spacing="3" Margin="8,0,0,0" Width="108">
+            <TextBlock x:Name="RtspPortFieldHeader" Text="RTSP 埠 (選填)" FontSize="11" Foreground="#94A3B8" />
+            <TextBox x:Name="RtspPortBox" Watermark="554" ToolTip.Tip="選填：當主要埠為原生 SDK / ONVIF 管理埠時可獨立指定 RTSP 埠" />
+          </StackPanel>
         </Grid>
 
         <TextBlock Grid.Row="3" Grid.Column="0" Text="帳號" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
@@ -92,16 +138,17 @@
           <CheckBox Grid.Column="2" x:Name="UseTlsCheck" Content="使用 HTTPS / TLS" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" />
         </Grid>
 
-        <TextBlock Grid.Row="6" Grid.Column="0" Text="品牌範本" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
+        <TextBlock Grid.Row="6" Grid.Column="0" x:Name="BrandTemplateLabel" Text="品牌範本" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" Margin="0,0,0,10" />
         <ComboBox Grid.Row="6" Grid.Column="2" x:Name="BrandTemplateBox" HorizontalAlignment="Stretch" Margin="0,0,0,10" PlaceholderText="⚡ 可選：一鍵套用 15 大全球與台灣品牌 RTSP 範本（昇銳/馥鴻/廣佑/環名/晶睿...）" SelectionChanged="OnBrandTemplateSelected" />
 
-        <TextBlock Grid.Row="7" Grid.Column="0" Text="RTSP 模板" VerticalAlignment="Top" Margin="0,6,0,0" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
-        <StackPanel Grid.Row="7" Grid.Column="2" Spacing="6">
+        <TextBlock Grid.Row="7" Grid.Column="0" x:Name="RtspTemplateLabel" Text="RTSP 模板" VerticalAlignment="Top" Margin="0,6,0,0" FontSize="{DynamicResource FontSizeMd}" Foreground="#94A3B8" />
+        <StackPanel Grid.Row="7" Grid.Column="2" x:Name="RtspTemplatePanel" Spacing="6" Margin="0,0,0,4">
           <TextBox x:Name="RtspMainBox" Watermark="主碼流 (選填，留空依協定自動產生): rtsp://{user}:{pass}@{host}:{port}/..." FontSize="{DynamicResource FontSizeSm}" />
           <TextBox x:Name="RtspSubBox" Watermark="子碼流 (選填，留空依協定自動產生): rtsp://{user}:{pass}@{host}:{port}/..." FontSize="{DynamicResource FontSizeSm}" />
-          <TextBlock x:Name="ProtocolHintText" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" TextWrapping="Wrap" />
         </StackPanel>
       </Grid>
+
+      <TextBlock x:Name="ProtocolHintText" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" TextWrapping="Wrap" Margin="0,-4,0,2" />
 
       <!-- Optional Hikvision EZVIZ / Hik-Connect Cloud Serial Number Section (shown only for Hikvision) -->
       <Border x:Name="EzvizPanel"

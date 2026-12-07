@@ -361,30 +361,83 @@ public static class TutkNativeLibrary
         }
     }
 
-    private static bool TryLoadFromSearchPaths(string dllName, out IntPtr handle)
+    public static string GetRecommendedInstallDirectory()
     {
-        var searchPaths = new List<string>();
-        var envTutkDir = Environment.GetEnvironmentVariable("OMNIWATCH_TUTK_DIR");
-        if (!string.IsNullOrWhiteSpace(envTutkDir))
-            searchPaths.Add(Path.Combine(envTutkDir.Trim(), dllName));
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+            return Path.Combine(envDataDir.Trim(), "tutk");
 
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "OmniWatch",
+            "tutk");
+    }
+
+    /// <summary>
+    /// Lightweight file-system probe to check whether official TUTK P2PTunnelAPIs.dll is present
+    /// in any supported SDK directory without loading or initializing native libraries on the UI thread.
+    /// </summary>
+    public static bool DetectInstalledSdk(out string? detectedDir)
+    {
+        if (IsSdkAvailable)
+        {
+            detectedDir = GetSearchDirectories().FirstOrDefault(d => File.Exists(Path.Combine(d, "P2PTunnelAPIs.dll")))
+                          ?? AppContext.BaseDirectory;
+            return true;
+        }
+
+        foreach (var dir in GetSearchDirectories())
+        {
+            if (File.Exists(Path.Combine(dir, "P2PTunnelAPIs.dll")))
+            {
+                detectedDir = dir;
+                return true;
+            }
+        }
+
+        detectedDir = null;
+        return false;
+    }
+
+    private static List<string> GetSearchDirectories()
+    {
+        var dirs = new List<string>();
+        void AddDir(string? d)
+        {
+            if (!string.IsNullOrWhiteSpace(d) && Directory.Exists(d) && !dirs.Contains(d, StringComparer.OrdinalIgnoreCase))
+                dirs.Add(d);
+        }
+
+        AddDir(Environment.GetEnvironmentVariable("OMNIWATCH_TUTK_DIR"));
         var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
         if (!string.IsNullOrWhiteSpace(exeDir))
         {
-            searchPaths.Add(Path.Combine(exeDir, dllName));
-            searchPaths.Add(Path.Combine(exeDir, "tutk", dllName));
+            AddDir(Path.Combine(exeDir, "tutk"));
+            AddDir(exeDir);
         }
+        AddDir(Path.Combine(AppContext.BaseDirectory, "tutk"));
+        AddDir(Path.Combine(AppContext.BaseDirectory, "Native", "win-x64"));
+        AddDir(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native"));
+        AddDir(AppContext.BaseDirectory);
 
-        searchPaths.Add(Path.Combine(AppContext.BaseDirectory, dllName));
-        searchPaths.Add(Path.Combine(AppContext.BaseDirectory, "Native", "win-x64", dllName));
-        searchPaths.Add(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", dllName));
-        searchPaths.Add(dllName);
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+            AddDir(Path.Combine(envDataDir.Trim(), "tutk"));
+        AddDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "tutk"));
+        return dirs;
+    }
 
-        foreach (var path in searchPaths)
+    private static bool TryLoadFromSearchPaths(string dllName, out IntPtr handle)
+    {
+        foreach (var dir in GetSearchDirectories())
         {
-            if (NativeLibrary.TryLoad(path, out handle))
+            var path = Path.Combine(dir, dllName);
+            if (File.Exists(path) && NativeLibrary.TryLoad(path, out handle))
                 return true;
         }
+
+        if (NativeLibrary.TryLoad(dllName, out handle))
+            return true;
 
         handle = IntPtr.Zero;
         return false;

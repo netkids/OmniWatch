@@ -635,7 +635,47 @@ public static class HikvisionSdkNative
             : null;
     }
 
-    private static bool TryLoadSdk(out IntPtr handle, out string? loadedDir)
+    public static string GetRecommendedInstallDirectory()
+    {
+        var envDataDir = Environment.GetEnvironmentVariable("OMNIWATCH_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(envDataDir))
+            return Path.Combine(envDataDir.Trim(), "hikvision");
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "OmniWatch",
+            "hikvision");
+    }
+
+    /// <summary>
+    /// Lightweight file-system probe to check whether Hikvision HCNetSDK.dll is present in any
+    /// supported SDK directory without loading or initializing native libraries on the UI thread.
+    /// </summary>
+    public static bool DetectInstalledSdk(out string? detectedDir)
+    {
+        lock (SyncLock)
+        {
+            if (_initialized && _sdkHandle != IntPtr.Zero && !string.IsNullOrWhiteSpace(LoadedDirectory))
+            {
+                detectedDir = LoadedDirectory;
+                return true;
+            }
+        }
+
+        foreach (var dir in GetSearchDirectories())
+        {
+            if (File.Exists(Path.Combine(dir, "HCNetSDK.dll")))
+            {
+                detectedDir = dir;
+                return true;
+            }
+        }
+
+        detectedDir = null;
+        return false;
+    }
+
+    private static List<string> GetSearchDirectories()
     {
         var dirs = new List<string>();
         void AddDir(string? d)
@@ -659,8 +699,12 @@ public static class HikvisionSdkNative
         if (!string.IsNullOrWhiteSpace(envDataDir))
             AddDir(Path.Combine(envDataDir, "hikvision"));
         AddDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OmniWatch", "hikvision"));
+        return dirs;
+    }
 
-        foreach (var dir in dirs)
+    private static bool TryLoadSdk(out IntPtr handle, out string? loadedDir)
+    {
+        foreach (var dir in GetSearchDirectories())
         {
             var dllPath = Path.Combine(dir, "HCNetSDK.dll");
             if (!File.Exists(dllPath))
