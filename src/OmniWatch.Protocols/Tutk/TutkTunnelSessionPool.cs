@@ -146,8 +146,11 @@ public static class TutkTunnelSessionPool
         int sid = TutkNativeLibrary.Connect(uid, username, password, out int deviceErr);
         if (sid < 0)
         {
-            throw new IOException(
-                $"TUTK P2P 連線 {uid} 失敗：{TutkNativeLibrary.FormatError(sid)} (DeviceCB={deviceErr})");
+            var msg = $"TUTK P2P 連線 {uid} 失敗：{TutkNativeLibrary.FormatError(sid)} (DeviceCB={deviceErr})";
+            // Stop auto-retry immediately on explicit credential / permission / license rejections
+            if (sid is -20012 or -20017 or -20005 or -20006)
+                throw new UnauthorizedAccessException($"{msg} — 已停止自動重試以避免鎖定帳號");
+            throw new IOException(msg);
         }
 
         ushort localPort = AllocateFreeLoopbackPort();

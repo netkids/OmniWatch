@@ -29,7 +29,7 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
         _urlResolver = urlResolver;
     }
 
-    public Task StreamAsync(
+    public async Task StreamAsync(
         DvrEndpoint endpoint,
         IReadOnlyCollection<int> channelIndices,
         IReadOnlyCollection<int> audioChannelIndices,
@@ -44,55 +44,107 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
         if (!FFmpegBootstrap.IsInitialized)
             throw new InvalidOperationException(FFmpegBootstrap.StatusMessage);
 
+        var channels = channelIndices.ToArray();
+        if (channels.Length == 0)
+            return;
+
         var audioSet = audioChannelIndices.Count > 0 ? new HashSet<int>(audioChannelIndices) : null;
 
-        var tasks = channelIndices.Select(ch =>
+        // Anti-lockout pre-gate for multi-channel NVRs (e.g. 16CH):
+        // Verify credentials on the first channel before opening the remaining channels in parallel,
+        // so a wrong password triggers at most 1 login attempt instead of 16 simultaneous failures.
+        var firstChannelGate = channels.Length > 1
+            ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+            : null;
+        using var authAbortCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        UnauthorizedAccessException? firstAuthError = null;
+
+        var tasks = channels.Select((ch, orderIndex) =>
             Task.Run(async () =>
             {
-                var includeAudio = audioSet?.Contains(ch) == true && onAudioFrame is not null;
-                var url = _urlResolver is not null
-                    ? await _urlResolver(endpoint, ch, quality, playbackStartUnix, playbackEndUnix, cancellationToken).ConfigureAwait(false)
-                    : BuildDefaultRtspUrl(endpoint, ch, quality);
+                var token = authAbortCts.Token;
+                bool isGateLeader = orderIndex == 0 && firstChannelGate is not null;
 
-                var emittedVideo = false;
-                void TrackedVideoCallback(EncodedVideoFrame frame)
+                if (orderIndex > 0 && firstChannelGate is not null)
                 {
-                    emittedVideo = true;
-                    onVideoFrame(frame);
+                    await firstChannelGate.Task.WaitAsync(token).ConfigureAwait(false);
                 }
 
+                var includeAudio = audioSet?.Contains(ch) == true && onAudioFrame is not null;
                 try
                 {
-                    RunChannelStream(
-                        endpoint, ch, quality, url, includeAudio,
-                        TrackedVideoCallback, onAudioFrame, onStatus,
-                        playbackStartUnix, playbackEndUnix, cancellationToken);
+                    var url = _urlResolver is not null
+                        ? await _urlResolver(endpoint, ch, quality, playbackStartUnix, playbackEndUnix, token).ConfigureAwait(false)
+                        : BuildDefaultRtspUrl(endpoint, ch, quality);
+
+                    var emittedVideo = false;
+                    void TrackedVideoCallback(EncodedVideoFrame frame)
+                    {
+                        emittedVideo = true;
+                        onVideoFrame(frame);
+                    }
+
+                    Action? onAuthVerified = isGateLeader
+                        ? () => firstChannelGate!.TrySetResult(true)
+                        : null;
+
+                    try
+                    {
+                        RunChannelStream(
+                            endpoint, ch, quality, url, includeAudio,
+                            TrackedVideoCallback, onAudioFrame, onStatus,
+                            playbackStartUnix, playbackEndUnix, token, onAuthVerified);
+                    }
+                    catch (Exception ex) when (ex is not UnauthorizedAccessException &&
+                                               !token.IsCancellationRequested &&
+                                               !emittedVideo &&
+                                               playbackStartUnix > 0 &&
+                                               quality == StreamQualityProfile.SubStream &&
+                                               _urlResolver is not null)
+                    {
+                        // Many Hikvision / Dahua NVRs only record MainStream by default (no sub-stream recording track).
+                        // Automatically fall back to MainStream playback URL while keeping reported Quality aligned with the slot.
+                        var mainUrl = await _urlResolver(endpoint, ch, StreamQualityProfile.MainStream, playbackStartUnix, playbackEndUnix, token).ConfigureAwait(false);
+                        if (string.Equals(mainUrl, url, StringComparison.Ordinal))
+                            throw;
+
+                        onStatus?.Invoke(new StreamStatusUpdate(
+                            endpoint.Id, quality, StreamConnectionState.Connecting,
+                            $"{endpoint.DisplayLabel} CH{ch + 1:D2} 無子碼流錄影，自動改為主碼流回放..."));
+
+                        RunChannelStream(
+                            endpoint, ch, quality, mainUrl, includeAudio,
+                            onVideoFrame, onAudioFrame, onStatus,
+                            playbackStartUnix, playbackEndUnix, token, onAuthVerified);
+                    }
                 }
-                catch when (!cancellationToken.IsCancellationRequested &&
-                            !emittedVideo &&
-                            playbackStartUnix > 0 &&
-                            quality == StreamQualityProfile.SubStream &&
-                            _urlResolver is not null)
+                catch (UnauthorizedAccessException authEx)
                 {
-                    // Many Hikvision / Dahua NVRs only record MainStream by default (no sub-stream recording track).
-                    // Automatically fall back to MainStream playback URL while keeping reported Quality aligned with the slot.
-                    var mainUrl = await _urlResolver(endpoint, ch, StreamQualityProfile.MainStream, playbackStartUnix, playbackEndUnix, cancellationToken).ConfigureAwait(false);
-                    if (string.Equals(mainUrl, url, StringComparison.Ordinal))
-                        throw;
-
-                    onStatus?.Invoke(new StreamStatusUpdate(
-                        endpoint.Id, quality, StreamConnectionState.Connecting,
-                        $"{endpoint.DisplayLabel} CH{ch + 1:D2} 無子碼流錄影，自動改為主碼流回放..."));
-
-                    RunChannelStream(
-                        endpoint, ch, quality, mainUrl, includeAudio,
-                        onVideoFrame, onAudioFrame, onStatus,
-                        playbackStartUnix, playbackEndUnix, cancellationToken);
+                    Interlocked.CompareExchange(ref firstAuthError, authEx, null);
+                    firstChannelGate?.TrySetException(authEx);
+                    try { authAbortCts.Cancel(); } catch { }
+                    throw;
                 }
-            }, cancellationToken)
+                finally
+                {
+                    // If the gate leader failed due to a non-auth reason (e.g. CH1 has no camera plugged in),
+                    // release the remaining channels so CH2..CHN can still connect normally.
+                    if (isGateLeader && firstAuthError is null)
+                        firstChannelGate!.TrySetResult(true);
+                }
+            }, authAbortCts.Token)
         ).ToArray();
 
-        return Task.WhenAll(tasks);
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (firstAuthError is not null)
+                throw firstAuthError;
+            throw;
+        }
     }
 
     private static unsafe void RunChannelStream(
@@ -106,7 +158,8 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
         Action<StreamStatusUpdate>? onStatus,
         long playbackStartUnix,
         long playbackEndUnix,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action? onAuthVerified = null)
     {
         AVFormatContext* fmtCtx = null;
         AVDictionary* opts = null;
@@ -150,11 +203,30 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
             ffmpeg.av_dict_set(&opts, "analyzeduration", "1500000", 0);
             ffmpeg.av_dict_set(&opts, "probesize", "1500000", 0);
 
-            if (ffmpeg.avformat_open_input(&fmtCtx, url, null, &opts) < 0 || fmtCtx == null)
+            int openRet = ffmpeg.avformat_open_input(&fmtCtx, url, null, &opts);
+            if (openRet < 0 || fmtCtx == null)
+            {
+                if (IsAuthFailureError(openRet, out var authDetail))
+                {
+                    throw new UnauthorizedAccessException(
+                        $"{protoTag} 帳號或密碼錯誤／認證遭拒 ({endpoint.DisplayLabel}：{authDetail})，已停止自動重試以避免主機鎖定帳號。");
+                }
                 throw new IOException($"無法開啟 {protoTag} 串流 ({endpoint.DisplayLabel} CH{channelIndex + 1:D2})");
+            }
 
-            if (ffmpeg.avformat_find_stream_info(fmtCtx, null) < 0)
+            // RTSP/HTTP handshake & credentials succeeded -> immediately release remaining channels on multi-channel NVRs
+            onAuthVerified?.Invoke();
+
+            int infoRet = ffmpeg.avformat_find_stream_info(fmtCtx, null);
+            if (infoRet < 0)
+            {
+                if (IsAuthFailureError(infoRet, out var infoAuthDetail))
+                {
+                    throw new UnauthorizedAccessException(
+                        $"{protoTag} 帳號或密碼錯誤／認證遭拒 ({endpoint.DisplayLabel}：{infoAuthDetail})，已停止自動重試以避免主機鎖定帳號。");
+                }
                 throw new IOException($"無法解析 {protoTag} 串流資訊");
+            }
 
             int videoStreamIdx = -1;
             int audioStreamIdx = -1;
@@ -428,6 +500,28 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
             .Replace("{ch:D2}", ch1.ToString("D2"))
             .Replace("{ch}", ch1.ToString())
             .Replace("{ch0}", channelIndex.ToString());
+    }
+
+    private static unsafe bool IsAuthFailureError(int averror, out string detail)
+    {
+        detail = string.Empty;
+        if (averror >= 0)
+            return false;
+
+        byte* buf = stackalloc byte[256];
+        buf[0] = 0;
+        ffmpeg.av_strerror(averror, buf, 256);
+        detail = Marshal.PtrToStringUTF8((nint)buf)?.Trim() ?? $"FFmpeg error {averror}";
+
+        if (averror == ffmpeg.AVERROR_HTTP_UNAUTHORIZED || averror == ffmpeg.AVERROR_HTTP_FORBIDDEN)
+            return true;
+
+        return detail.Contains("401", StringComparison.Ordinal) ||
+               detail.Contains("403", StringComparison.Ordinal) ||
+               detail.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("Forbidden", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("Access denied", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("Authentication", StringComparison.OrdinalIgnoreCase);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -30,6 +31,7 @@ public static class OnvifMediaClient
 
     private static readonly ConcurrentDictionary<string, CachedChannelUris> UriCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, CachedReplayTokens> ReplayCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> DiscoveryLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public static async Task<string> ResolveStreamUriAsync(
         DvrEndpoint endpoint,
@@ -40,9 +42,21 @@ public static class OnvifMediaClient
         var cacheKey = $"{endpoint.Id}|{endpoint.Host}:{endpoint.Port}|{endpoint.UseTls}|{endpoint.OnvifServiceUrl}|{endpoint.Username}";
         if (!UriCache.TryGetValue(cacheKey, out var cached) || DateTime.UtcNow >= cached.ExpiresUtc)
         {
-            var channels = await FetchChannelStreamUrisAsync(endpoint, ct).ConfigureAwait(false);
-            cached = new CachedChannelUris(DateTime.UtcNow.AddMinutes(5), channels);
-            UriCache[cacheKey] = cached;
+            var gate = DiscoveryLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (!UriCache.TryGetValue(cacheKey, out cached) || DateTime.UtcNow >= cached.ExpiresUtc)
+                {
+                    var channels = await FetchChannelStreamUrisAsync(endpoint, ct).ConfigureAwait(false);
+                    cached = new CachedChannelUris(DateTime.UtcNow.AddMinutes(5), channels);
+                    UriCache[cacheKey] = cached;
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
 
         if (cached.Channels.Count == 0)
@@ -90,14 +104,26 @@ public static class OnvifMediaClient
 
         if (!ReplayCache.TryGetValue(cacheKey, out var cached) || DateTime.UtcNow >= cached.ExpiresUtc)
         {
-            var (recUrl, replayUrl) = await DiscoverProfileGServicesAsync(
-                deviceUrl, scheme, endpoint.Host, endpoint.Port, endpoint.Username, endpoint.Password, clockOffset, ct).ConfigureAwait(false);
+            var gate = DiscoveryLocks.GetOrAdd("replay|" + cacheKey, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (!ReplayCache.TryGetValue(cacheKey, out cached) || DateTime.UtcNow >= cached.ExpiresUtc)
+                {
+                    var (recUrl, replayUrl) = await DiscoverProfileGServicesAsync(
+                        deviceUrl, scheme, endpoint.Host, endpoint.Port, endpoint.Username, endpoint.Password, clockOffset, ct).ConfigureAwait(false);
 
-            var tokens = await GetRecordingTokensAsync(
-                recUrl, endpoint.Username, endpoint.Password, clockOffset, ct).ConfigureAwait(false);
+                    var tokens = await GetRecordingTokensAsync(
+                        recUrl, endpoint.Username, endpoint.Password, clockOffset, ct).ConfigureAwait(false);
 
-            cached = new CachedReplayTokens(DateTime.UtcNow.AddMinutes(3), replayUrl, tokens);
-            ReplayCache[cacheKey] = cached;
+                    cached = new CachedReplayTokens(DateTime.UtcNow.AddMinutes(3), replayUrl, tokens);
+                    ReplayCache[cacheKey] = cached;
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
 
         if (cached.RecordingTokens.Count == 0)
@@ -420,6 +446,19 @@ public static class OnvifMediaClient
 
         using var resp = await SharedHttp.SendAsync(req, ct).ConfigureAwait(false);
         var respText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+
+        bool isSoapAuthFault =
+            respText.Contains("NotAuthorized", StringComparison.OrdinalIgnoreCase) ||
+            respText.Contains("FailedAuthentication", StringComparison.OrdinalIgnoreCase) ||
+            respText.Contains("InvalidSecurityToken", StringComparison.OrdinalIgnoreCase) ||
+            respText.Contains("AccountLocked", StringComparison.OrdinalIgnoreCase);
+
+        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || isSoapAuthFault)
+        {
+            throw new UnauthorizedAccessException(
+                $"ONVIF 帳號或密碼錯誤／認證遭拒 (HTTP {(int)resp.StatusCode})，已停止自動重試以避免主機鎖定帳號。");
+        }
+
         if (!resp.IsSuccessStatusCode)
             throw new IOException($"ONVIF SOAP 回應錯誤 HTTP {(int)resp.StatusCode} ({url})");
 

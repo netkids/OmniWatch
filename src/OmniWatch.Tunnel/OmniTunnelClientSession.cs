@@ -68,7 +68,17 @@ public sealed class OmniTunnelClientSession : IAsyncDisposable
             using (var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 connCts.CancelAfter(TimeSpan.FromSeconds(10));
-                await ws.ConnectAsync(wsUri, connCts.Token).ConfigureAwait(false);
+                try
+                {
+                    await ws.ConnectAsync(wsUri, connCts.Token).ConfigureAwait(false);
+                }
+                catch (WebSocketException ex) when (
+                    ex.Message.Contains("401", StringComparison.Ordinal) ||
+                    ex.Message.Contains("403", StringComparison.Ordinal))
+                {
+                    throw new UnauthorizedAccessException(
+                        "OmniTunnel 案場金鑰 (SiteSecret) 驗證失敗（HTTP 401/403），已停止自動重試。", ex);
+                }
             }
 
             // Read welcome message
@@ -108,6 +118,15 @@ public sealed class OmniTunnelClientSession : IAsyncDisposable
                     if (msgType == "error")
                     {
                         var errMsg = doc.RootElement.TryGetProperty("message", out var mp) ? mp.GetString() : "案場代理無法回應";
+                        if (!string.IsNullOrWhiteSpace(errMsg) && (
+                            errMsg.Contains("auth", StringComparison.OrdinalIgnoreCase) ||
+                            errMsg.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+                            errMsg.Contains("unauthorized", StringComparison.OrdinalIgnoreCase) ||
+                            errMsg.Contains("forbidden", StringComparison.OrdinalIgnoreCase) ||
+                            errMsg.Contains("金鑰", StringComparison.Ordinal)))
+                        {
+                            throw new UnauthorizedAccessException($"OmniTunnel 認證失敗：{errMsg}（已停止自動重試）");
+                        }
                         throw new IOException($"OmniTunnel 握手失敗：{errMsg}");
                     }
                     if (msgType == "answer")

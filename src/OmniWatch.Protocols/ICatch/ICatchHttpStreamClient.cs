@@ -93,6 +93,12 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
         using var response = await SendAuthenticatedGetAsync(endpoint, pathAndQuery, magic, cancellationToken)
             .ConfigureAwait(false);
 
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            throw new UnauthorizedAccessException(
+                $"iCatch / DVR 帳號或密碼錯誤 (HTTP {(int)response.StatusCode})，已停止自動重試以避免主機鎖定帳號。");
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException($"DVR 回應 HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
@@ -159,6 +165,8 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
         var scheme = endpoint.UseTls ? "https" : "http";
         var currentUri = new Uri($"{scheme}://{endpoint.Host}:{endpoint.Port}{pathAndQuery}");
         var authValue = HttpDigestAuth.BuildBasicHeaderValue(endpoint.Username, endpoint.Password);
+        bool triedDigest = false;
+        bool sawUnauthorized = false;
 
         for (var attempt = 0; attempt < 4; attempt++)
         {
@@ -182,11 +190,16 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
 
             if (resp.StatusCode == HttpStatusCode.Unauthorized)
             {
+                sawUnauthorized = true;
                 var challenge = resp.Headers.WwwAuthenticate
                     .Select(h => h.ToString())
                     .FirstOrDefault(s => s.StartsWith("Digest", StringComparison.OrdinalIgnoreCase));
 
-                if (!string.IsNullOrWhiteSpace(challenge))
+                bool isStaleNonce = !string.IsNullOrWhiteSpace(challenge) &&
+                                    challenge.Contains("stale=true", StringComparison.OrdinalIgnoreCase);
+
+                // Only retry Digest once (or on stale nonce refresh); never brute-force repeated wrong passwords
+                if (!string.IsNullOrWhiteSpace(challenge) && (!triedDigest || isStaleNonce))
                 {
                     var digest = HttpDigestAuth.TryBuildDigestHeaderValue(
                         challenge,
@@ -200,6 +213,7 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
                     {
                         resp.Dispose();
                         authValue = digest;
+                        triedDigest = true;
                         continue;
                     }
                 }
@@ -207,6 +221,9 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
 
             return resp;
         }
+
+        if (sawUnauthorized)
+            throw new UnauthorizedAccessException("iCatch / DVR 認證失敗 (HTTP 401)，已停止自動重試以避免主機鎖定帳號。");
 
         throw new HttpRequestException("認證或重導向次數過多。");
     }
