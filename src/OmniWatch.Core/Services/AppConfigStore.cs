@@ -19,6 +19,12 @@ public sealed class AppConfigStore
         public DateTime ExportedAtUtc { get; set; } = DateTime.UtcNow;
         public List<DvrEndpoint> Endpoints { get; set; } = [];
         public List<LayoutPreset> Presets { get; set; } = [];
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? DetectedBrandLabel { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool HasEncryptedPasswords { get; set; }
     }
 
     public string ConfigDirectory { get; }
@@ -130,11 +136,16 @@ public sealed class AppConfigStore
             return new SiteBackupPackage();
 
         var ext = Path.GetExtension(filePath);
-        if (string.Equals(ext, ".xml", StringComparison.OrdinalIgnoreCase))
+        if (ext.Equals(".xml", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".ini", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".csv", StringComparison.OrdinalIgnoreCase))
         {
+            var (brandLabel, endpoints, hasEnc) = MultiBrandConfigImporter.ImportExternalFile(filePath);
             return new SiteBackupPackage
             {
-                Endpoints = ImportFromIWatchDvrXml(filePath)
+                Endpoints = endpoints,
+                DetectedBrandLabel = brandLabel,
+                HasEncryptedPasswords = hasEnc
             };
         }
 

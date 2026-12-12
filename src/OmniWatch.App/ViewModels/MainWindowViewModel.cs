@@ -1536,14 +1536,44 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand]
     public void ImportFromIWatchDvr()
     {
-        var xmlPath = AppConfigStore.FindIWatchDvrXmlPath();
-        if (string.IsNullOrWhiteSpace(xmlPath))
+        var detected = DetectExternalDvrConfigs();
+        if (detected.Count == 0)
+            return;
+
+        ImportDetectedExternalConfigs(detected);
+    }
+
+    public List<DetectedExternalConfig> DetectExternalDvrConfigs()
+    {
+        var detected = MultiBrandConfigImporter.DetectAllInstalledConfigs();
+        if (detected.Count == 0)
         {
-            ActivityStatusText = "找不到既有 iWatchDVR.xml（已搜尋原廠與 OEM 路徑），請改用「匯入檔案」手動挑選";
+            ActivityStatusText = "未偵測到本機既有多品牌監控軟體設定檔（支援 iWatchDVR、環名 DVRRemoteAP / hCMS、大華 SmartPSS、海康 iVMS-4200），可改用「匯入站點檔」手動選檔";
+        }
+        else
+        {
+            var totalSites = detected.Sum(d => d.Endpoints.Count);
+            var brandNames = string.Join("、", detected.Select(d => d.BrandDisplayName).Distinct());
+            ActivityStatusText = $"🔍 已偵測到 {detected.Count} 個設定來源（共 {totalSites} 台站點）：{brandNames}";
+        }
+        return detected;
+    }
+
+    public void ImportDetectedExternalConfigs(IReadOnlyList<DetectedExternalConfig> selectedConfigs)
+    {
+        if (selectedConfigs.Count == 0)
+        {
+            ActivityStatusText = "請先勾選至少一個欲匯入的品牌來源";
             return;
         }
 
-        ImportSitesFromFile(xmlPath);
+        var combined = new AppConfigStore.SiteBackupPackage
+        {
+            Endpoints = selectedConfigs.SelectMany(c => c.Endpoints).ToList(),
+            HasEncryptedPasswords = selectedConfigs.Any(c => c.HasEncryptedPasswords)
+        };
+        var brandSummary = string.Join("、", selectedConfigs.Select(c => c.BrandDisplayName).Distinct());
+        MergeImportedPackage(combined, brandSummary);
     }
 
     public void ExportSitesToFile(string filePath)
@@ -1564,9 +1594,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         try
         {
             var pkg = AppConfigStore.ImportFromFile(filePath);
+            var label = string.IsNullOrWhiteSpace(pkg.DetectedBrandLabel)
+                ? Path.GetFileName(filePath)
+                : $"{pkg.DetectedBrandLabel} ({Path.GetFileName(filePath)})";
+            MergeImportedPackage(pkg, label);
+        }
+        catch (Exception ex)
+        {
+            ActivityStatusText = $"匯入失敗：{ex.Message}";
+        }
+    }
+
+    private void MergeImportedPackage(AppConfigStore.SiteBackupPackage pkg, string sourceLabel)
+    {
+        try
+        {
             if (pkg.Endpoints.Count == 0 && pkg.Presets.Count == 0)
             {
-                ActivityStatusText = $"檔案內無可匯入的站點或視牆資料：{Path.GetFileName(filePath)}";
+                ActivityStatusText = $"來源無可匯入的站點或視牆資料：{sourceLabel}";
                 return;
             }
 
@@ -1660,15 +1705,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             _coordinator.UpdateEndpoints(_config.Endpoints);
             SaveConfigSafe();
 
+            var pwHint = pkg.HasEncryptedPasswords
+                ? "（⚠️ 原廠密碼採加密保護，匯入後請於站點設定補填密碼）"
+                : string.Empty;
+
             if (addedEndpoints > 0 || addedPresets > 0)
             {
                 ActivityStatusText = addedPresets > 0
-                    ? $"✅ 已從 {Path.GetFileName(filePath)} 匯入 {addedEndpoints} 台站點與 {addedPresets} 組整合視牆"
-                    : $"✅ 已從 {Path.GetFileName(filePath)} 匯入 {addedEndpoints} 台 DVR 端點（共偵測 {pkg.Endpoints.Count} 筆）";
+                    ? $"✅ 已從 {sourceLabel} 匯入 {addedEndpoints} 台站點與 {addedPresets} 組整合視牆{pwHint}"
+                    : $"✅ 已從 {sourceLabel} 匯入 {addedEndpoints} 台 DVR 端點（共偵測 {pkg.Endpoints.Count} 筆）{pwHint}";
             }
             else
             {
-                ActivityStatusText = $"{Path.GetFileName(filePath)} 內之 {pkg.Endpoints.Count} 筆端點皆已存在清單中";
+                ActivityStatusText = $"{sourceLabel} 內之 {pkg.Endpoints.Count} 筆端點皆已存在清單中";
             }
         }
         catch (Exception ex)

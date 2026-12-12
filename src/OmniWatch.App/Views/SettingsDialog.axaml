@@ -133,8 +133,8 @@
                     Padding="10,7"
                     Click="OnExportSitesClick" />
             <Button Grid.Column="1"
-                    Content="📥 匯入檔案 (.json / .xml)"
-                    ToolTip.Tip="選擇 OmniWatch 備份檔 (.json / config.json) 或 iWatchDVR.xml 合併匯入站點"
+                    Content="📥 匯入檔案 (.json/.xml/.ini/.csv)"
+                    ToolTip.Tip="匯入 OmniWatch 備份 (.json)、iWatchDVR / SmartPSS (.xml)、環名 DVRRemoteAP / hCMS (.ini) 或多品牌匯出清單 (.csv)"
                     Classes="tool"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
@@ -142,16 +142,16 @@
                     Click="OnImportFileClick" />
           </Grid>
 
-          <!-- Row 2: Legacy Auto-Scan, Folder, License -->
+          <!-- Row 2: Multi-Brand Auto-Scan, Folder, License -->
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
             <Button Grid.Column="0"
-                    Content="🔄 偵測 iWatchDVR"
-                    ToolTip.Tip="自動掃描本機 %APPDATA% 舊版原廠或 OEM 貼牌 iWatchDVR.xml 並匯入"
+                    Content="🔍 偵測多品牌設定"
+                    ToolTip.Tip="自動掃描本機已安裝的多品牌監控軟體設定檔：iWatchDVR / iCatch、環名 DVRRemoteAP、環名 hCMS、大華 SmartPSS、海康 iVMS-4200"
                     Classes="tool"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
                     Padding="8,7"
-                    Command="{Binding ImportFromIWatchDvrCommand}" />
+                    Click="OnDetectExternalConfigsClick" />
             <Button Grid.Column="1"
                     Content="📁 錄影夾"
                     ToolTip.Tip="開啟截圖 (Snapshots) 與錄影 (Records) 儲存資料夾"
@@ -169,6 +169,45 @@
                     Padding="8,7"
                     Click="OnOpenLicenseClick" />
           </Grid>
+
+          <!-- Detected Multi-Brand Configs Panel (shown after clicking Detect) -->
+          <Border x:Name="DetectedBrandsPanel"
+                  IsVisible="False"
+                  Background="#0D1524"
+                  BorderBrush="#253652"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="DetectedBrandsHeaderText"
+                           Text="已偵測到的本機監控軟體設定檔"
+                           FontSize="{DynamicResource FontSizeSm}"
+                           FontWeight="SemiBold"
+                           Foreground="#38BDF8"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="隱藏"
+                        Classes="tool"
+                        Padding="7,2"
+                        FontSize="{DynamicResource FontSizeXs}"
+                        Click="OnHideDetectedBrandsClick" />
+              </Grid>
+
+              <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DetectedBrandsListPanel" Spacing="6" />
+              </ScrollViewer>
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="ImportSelectedBrandsButton"
+                        Content="📥 匯入勾選品牌站點"
+                        Classes="accent"
+                        Padding="12,5"
+                        FontSize="{DynamicResource FontSizeSm}"
+                        Click="OnImportSelectedBrandsClick" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
 
           <TextBlock Text="{Binding ActivityStatusText}"
                      FontSize="{DynamicResource FontSizeXs}"
