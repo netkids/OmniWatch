@@ -1,0 +1,218 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OmniWatch.App.Views.RemoteBackupDialog"
+        Title="OmniWatch — 遠端錄影備份 (MP4)"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="720"
+        Height="700"
+        MinWidth="620"
+        MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="20">
+    <!-- Header -->
+    <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,12">
+      <TextBlock Text="💾 遠端錄影備份（匯出標準含聲 MP4）"
+                 FontSize="{DynamicResource FontSizeLg}"
+                 FontWeight="Bold"
+                 Foreground="#F8FAFC" />
+      <TextBlock Text="直接從遠端 DVR / NVR 下載指定時段與通道錄影，零轉碼高速封裝 H.264/H.265 視訊與降噪 AAC 音訊（支援 iCatch、ONVIF、海康、大華、雄邁、宇視與 P2P）。"
+                 FontSize="{DynamicResource FontSizeXs}"
+                 Foreground="#94A3B8"
+                 TextWrapping="Wrap" />
+    </StackPanel>
+
+    <!-- Scrollable Main Body -->
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="12" Margin="0,0,4,0">
+
+        <!-- Section 1: Endpoint & Channels -->
+        <Border Background="#131C2E" BorderBrush="#24344D" BorderThickness="1" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="1. 選擇 DVR 站點與備份通道"
+                         FontSize="{DynamicResource FontSizeMd}"
+                         FontWeight="SemiBold"
+                         Foreground="#38BDF8"
+                         VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="SelectActiveChannelsBtn" Content="目前畫面" Classes="tool" Padding="7,2" FontSize="{DynamicResource FontSizeXs}" Click="OnSelectActiveChannelsClick" />
+                <Button x:Name="SelectAllChannelsBtn" Content="全選" Classes="tool" Padding="7,2" FontSize="{DynamicResource FontSizeXs}" Click="OnSelectAllChannelsClick" />
+                <Button x:Name="ClearChannelsBtn" Content="清除" Classes="tool" Padding="7,2" FontSize="{DynamicResource FontSizeXs}" Click="OnClearChannelsClick" />
+              </StackPanel>
+            </Grid>
+
+            <ComboBox x:Name="EndpointCombo"
+                      HorizontalAlignment="Stretch"
+                      PlaceholderText="請先新增 DVR 站點..."
+                      SelectionChanged="OnEndpointChanged" />
+
+            <Border x:Name="ProtocolWarningBanner"
+                    IsVisible="False"
+                    Background="#261A0A"
+                    BorderBrush="#D97706"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="8,5">
+              <TextBlock x:Name="ProtocolWarningText"
+                         FontSize="{DynamicResource FontSizeXs}"
+                         Foreground="#FCD34D"
+                         TextWrapping="Wrap" />
+            </Border>
+
+            <Border Background="#0D1524" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6">
+              <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                <WrapPanel x:Name="ChannelsWrapPanel" Orientation="Horizontal" />
+              </ScrollViewer>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- Section 2: Time Range -->
+        <Border Background="#131C2E" BorderBrush="#24344D" BorderThickness="1" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="2. 備份時間區間"
+                         FontSize="{DynamicResource FontSizeMd}"
+                         FontWeight="SemiBold"
+                         Foreground="#38BDF8"
+                         VerticalAlignment="Center" />
+              <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="8,2">
+                <TextBlock x:Name="DurationSummaryText" Text="時長：10 分鐘" FontSize="{DynamicResource FontSizeXs}" Foreground="#34D399" FontWeight="SemiBold" />
+              </Border>
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,10,*,8,Auto" RowDefinitions="Auto,Auto" RowSpacing="8">
+              <!-- Start Time -->
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="開始時間" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" />
+              <CalendarDatePicker Grid.Row="0" Grid.Column="2" x:Name="StartDatePicker" HorizontalAlignment="Stretch" SelectedDateChanged="OnTimeRangeChanged" />
+              <StackPanel Grid.Row="0" Grid.Column="4" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <ComboBox x:Name="StartHourCombo" MinWidth="66" SelectionChanged="OnTimeComboSelectionChanged" PointerWheelChanged="OnTimeComboWheelChanged" />
+                <TextBlock Text=":" VerticalAlignment="Center" Foreground="#94A3B8" FontWeight="Bold" />
+                <ComboBox x:Name="StartMinCombo" MinWidth="66" SelectionChanged="OnTimeComboSelectionChanged" PointerWheelChanged="OnTimeComboWheelChanged" />
+                <TextBlock Text=":" VerticalAlignment="Center" Foreground="#94A3B8" FontWeight="Bold" />
+                <ComboBox x:Name="StartSecCombo" MinWidth="66" SelectionChanged="OnTimeComboSelectionChanged" PointerWheelChanged="OnTimeComboWheelChanged" />
+              </StackPanel>
+
+              <!-- End Time -->
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="結束時間" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" />
+              <CalendarDatePicker Grid.Row="1" Grid.Column="2" x:Name="EndDatePicker" HorizontalAlignment="Stretch" SelectedDateChanged="OnTimeRangeChanged" />
+              <StackPanel Grid.Row="1" Grid.Column="4" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <ComboBox x:Name="EndHourCombo" MinWidth="66" SelectionChanged="OnTimeComboSelectionChanged" PointerWheelChanged="OnTimeComboWheelChanged" />
+                <TextBlock Text=":" VerticalAlignment="Center" Foreground="#94A3B8" FontWeight="Bold" />
+                <ComboBox x:Name="EndMinCombo" MinWidth="66" SelectionChanged="OnTimeComboSelectionChanged" PointerWheelChanged="OnTimeComboWheelChanged" />
+                <TextBlock Text=":" VerticalAlignment="Center" Foreground="#94A3B8" FontWeight="Bold" />
+                <ComboBox x:Name="EndSecCombo" MinWidth="66" SelectionChanged="OnTimeComboSelectionChanged" PointerWheelChanged="OnTimeComboWheelChanged" />
+              </StackPanel>
+            </Grid>
+
+            <!-- Quick Duration Presets -->
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+              <TextBlock Text="快速時長：" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeXs}" Foreground="#64748B" />
+              <Button Content="+5 分鐘" Classes="tool" Padding="8,2" FontSize="{DynamicResource FontSizeXs}" Tag="5" Click="OnQuickDurationClick" />
+              <Button Content="+15 分鐘" Classes="tool" Padding="8,2" FontSize="{DynamicResource FontSizeXs}" Tag="15" Click="OnQuickDurationClick" />
+              <Button Content="+30 分鐘" Classes="tool" Padding="8,2" FontSize="{DynamicResource FontSizeXs}" Tag="30" Click="OnQuickDurationClick" />
+              <Button Content="+1 小時" Classes="tool" Padding="8,2" FontSize="{DynamicResource FontSizeXs}" Tag="60" Click="OnQuickDurationClick" />
+              <Button Content="+2 小時" Classes="tool" Padding="8,2" FontSize="{DynamicResource FontSizeXs}" Tag="120" Click="OnQuickDurationClick" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- Section 3: Quality, Audio & Output Folder -->
+        <Border Background="#131C2E" BorderBrush="#24344D" BorderThickness="1" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="8">
+            <TextBlock Text="3. 畫質、音訊與儲存位置"
+                       FontSize="{DynamicResource FontSizeMd}"
+                       FontWeight="SemiBold"
+                       Foreground="#38BDF8" />
+
+            <Grid ColumnDefinitions="Auto,10,*,16,Auto">
+              <TextBlock Grid.Column="0" Text="串流畫質" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" />
+              <ComboBox Grid.Column="2" x:Name="QualityCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+                <ComboBoxItem Tag="MainStream" Content="主碼流（原始高畫質，推薦）" />
+                <ComboBoxItem Tag="SubStream" Content="子碼流（檔案較小、下載較快）" />
+              </ComboBox>
+              <CheckBox Grid.Column="4" x:Name="IncludeAudioCheck" IsChecked="True" Content="包含錄音（標準 AAC ＋ 語音降噪）" FontSize="{DynamicResource FontSizeSm}" Foreground="#E2E8F0" VerticalAlignment="Center" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,10,*,8,Auto">
+              <TextBlock Grid.Column="0" Text="儲存資料夾" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" />
+              <TextBox Grid.Column="2" x:Name="OutputDirBox" FontSize="{DynamicResource FontSizeSm}" />
+              <Button Grid.Column="4" x:Name="BrowseFolderBtn" Content="瀏覽..." Classes="tool" Padding="10,4" Click="OnBrowseFolderClick" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Section 4: Progress & Per-Channel Results -->
+        <Border Background="#131C2E" BorderBrush="#24344D" BorderThickness="1" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="StatusTitleText"
+                         Text="備份進度：就緒（請選擇通道與時段後按「開始備份」）"
+                         FontSize="{DynamicResource FontSizeSm}"
+                         FontWeight="SemiBold"
+                         Foreground="#E2E8F0"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="1"
+                         x:Name="OverallPercentText"
+                         Text="0%"
+                         FontSize="{DynamicResource FontSizeSm}"
+                         FontWeight="Bold"
+                         Foreground="#38BDF8"
+                         Margin="8,0,0,0" />
+            </Grid>
+
+            <ProgressBar x:Name="OverallProgressBar" Minimum="0" Maximum="100" Value="0" Height="8" Foreground="#0EA5E9" Background="#0B1220" />
+
+            <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6">
+              <ScrollViewer MaxHeight="135" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ChannelStatusListPanel" Spacing="4">
+                  <TextBlock Text="尚未開始備份。開始後將即時顯示各通道下載進度、檔案大小與速率。"
+                             FontSize="{DynamicResource FontSizeXs}"
+                             Foreground="#64748B" />
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </StackPanel>
+        </Border>
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Footer Actions -->
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="0,14,0,0">
+      <Button Grid.Column="0"
+              Content="📂 開啟備份資料夾"
+              Classes="tool"
+              Padding="10,6"
+              Click="OnOpenOutputFolderClick" />
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="StopBackupButton"
+                Content="⏹ 停止備份"
+                Background="#991B1B"
+                Foreground="#FFFFFF"
+                BorderBrush="#F87171"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,6"
+                IsEnabled="False"
+                Click="OnStopBackupClick" />
+        <Button x:Name="StartBackupButton"
+                Content="💾 開始備份"
+                Classes="accent"
+                MinWidth="108"
+                HorizontalContentAlignment="Center"
+                Padding="14,6"
+                Click="OnStartBackupClick" />
+        <Button Content="關閉"
+                Classes="tool"
+                MinWidth="76"
+                HorizontalContentAlignment="Center"
+                Padding="10,6"
+                Click="OnCloseClick" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

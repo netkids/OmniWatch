@@ -30,17 +30,27 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
 
     private bool _headerWritten;
     private bool _disposed;
+    private readonly bool _includeAudio;
     private long _lastVideoPtsMs = -1;
     private long _audioSamplesWritten;
+    private long _videoFramesWritten;
+    private long _audioFramesWritten;
+    private long _videoBytesWritten;
     private int _aacFrameSize = 1024;
 
     public string OutputPath { get; }
     public bool IsRecording => !_disposed;
+    public bool HasWrittenHeader => _headerWritten;
+    public long VideoFramesWritten => Interlocked.Read(ref _videoFramesWritten);
+    public long AudioFramesWritten => Interlocked.Read(ref _audioFramesWritten);
+    public long VideoBytesWritten => Interlocked.Read(ref _videoBytesWritten);
+    public long LastVideoPtsMs => Interlocked.Read(ref _lastVideoPtsMs);
     public TimeSpan Elapsed => _clock.Elapsed;
 
-    public Mp4RemuxRecorder(string outputPath, bool enableNoiseReduction = true)
+    public Mp4RemuxRecorder(string outputPath, bool enableNoiseReduction = true, bool includeAudio = true)
     {
         OutputPath = outputPath;
+        _includeAudio = includeAudio;
         _audioDecoder.NoiseReductionEnabled = enableNoiseReduction;
         var dir = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrWhiteSpace(dir))
@@ -97,6 +107,8 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
                 ffmpeg.av_packet_rescale_ts(_videoPkt, tbIn, _videoStream->time_base);
 
                 ffmpeg.av_interleaved_write_frame(_fmtCtx, _videoPkt);
+                Interlocked.Increment(ref _videoFramesWritten);
+                Interlocked.Add(ref _videoBytesWritten, frame.Payload.Length);
 
                 _videoPkt->data = null;
                 _videoPkt->size = 0;
@@ -106,7 +118,7 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
 
     public void WriteAudioFrame(EncodedAudioFrame frame)
     {
-        if (_disposed || !FFmpegBootstrap.IsInitialized || frame.Payload.Length == 0)
+        if (!_includeAudio || _disposed || !FFmpegBootstrap.IsInitialized || frame.Payload.Length == 0)
             return;
 
         lock (_lock)
@@ -117,6 +129,8 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
             var pcm16 = _audioDecoder.DecodeToPcm16Mono(frame, out var srcRate);
             if (pcm16.Length < 2)
                 return;
+
+            Interlocked.Increment(ref _audioFramesWritten);
 
             // Resample PCM16 mono -> float32 mono at AudioTargetSampleRate (16kHz)
             AppendResampledFloatSamples(pcm16, srcRate);
@@ -235,7 +249,8 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
         _videoStream->time_base = new AVRational { num = 1, den = 1000 };
 
         // 2. Audio stream (native built-in LGPL AAC encoder)
-        TryInitAudioTrackLocked();
+        if (_includeAudio)
+            TryInitAudioTrackLocked();
 
         if ((_fmtCtx->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0)
         {

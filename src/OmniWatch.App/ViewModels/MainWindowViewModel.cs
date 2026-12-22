@@ -1130,6 +1130,59 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         await SyncStreamsAsync();
     }
 
+    public RemoteRecordingBackupService CreateRemoteBackupService() => new(CreateProtocolClient);
+
+    public DvrEndpoint? GetPreferredBackupEndpoint()
+    {
+        if (!string.IsNullOrWhiteSpace(_activeSourceEndpointId))
+        {
+            var active = _config.Endpoints.FirstOrDefault(e =>
+                string.Equals(e.Id, _activeSourceEndpointId, StringComparison.OrdinalIgnoreCase));
+            if (active is not null)
+                return active;
+        }
+
+        var firstSlotEpId = AllSlots.FirstOrDefault(s => s.IsAssigned && !string.IsNullOrWhiteSpace(s.EndpointId))?.EndpointId;
+        if (!string.IsNullOrWhiteSpace(firstSlotEpId))
+        {
+            var slotEp = _config.Endpoints.FirstOrDefault(e =>
+                string.Equals(e.Id, firstSlotEpId, StringComparison.OrdinalIgnoreCase));
+            if (slotEp is not null)
+                return slotEp;
+        }
+
+        return _config.Endpoints.FirstOrDefault();
+    }
+
+    public List<int> GetActiveChannelsForEndpoint(string endpointId)
+    {
+        if (string.IsNullOrWhiteSpace(endpointId))
+            return [];
+
+        return AllSlots
+            .Where(s => s.IsAssigned && string.Equals(s.EndpointId, endpointId, StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.ChannelIndex)
+            .Distinct()
+            .OrderBy(ch => ch)
+            .ToList();
+    }
+
+    public DateTime GetPreferredBackupStartLocal()
+    {
+        if (IsPlaybackMode)
+        {
+            if (_lastObservedPlaybackUnix > 1_000_000_000)
+                return DateTimeOffset.FromUnixTimeSeconds(_lastObservedPlaybackUnix).LocalDateTime;
+
+            if (TryParsePickerDateTime(out var picked))
+                return picked;
+        }
+
+        var now = DateTime.Now;
+        var tenMinAgo = now.AddMinutes(-10);
+        return new DateTime(tenMinAgo.Year, tenMinAgo.Month, tenMinAgo.Day, tenMinAgo.Hour, tenMinAgo.Minute, 0);
+    }
+
     private bool TryParsePickerDateTime(out DateTime localDateTime)
     {
         var date = (PlaybackDate ?? DateTime.Today).Date;

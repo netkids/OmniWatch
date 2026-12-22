@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private bool _isLayoutPickerOpen;
     private WindowState _stateBeforeFullScreen = WindowState.Normal;
     private SmartSearchWindow? _smartSearchWindow;
+    private RemoteBackupDialog? _remoteBackupWindow;
     private bool _isRestoringWindowState = true;
 
     // Sidebar smooth pointer-capture drag-to-reorder state (Endpoints & Presets)
@@ -1385,5 +1386,22 @@ public partial class MainWindow : Window
         }
 
         _smartSearchWindow.ShowAndRestore(this);
+    }
+
+    private void OnOpenRemoteBackupClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+
+        if (_remoteBackupWindow is null)
+        {
+            _remoteBackupWindow = new RemoteBackupDialog(Vm);
+            _remoteBackupWindow.Closed += (_, _) => _remoteBackupWindow = null;
+            _remoteBackupWindow.Show(this);
+            return;
+        }
+
+        if (_remoteBackupWindow.WindowState == WindowState.Minimized)
+            _remoteBackupWindow.WindowState = WindowState.Normal;
+        _remoteBackupWindow.Activate();
     }
 }

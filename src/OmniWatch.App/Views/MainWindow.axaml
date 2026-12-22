@@ -113,9 +113,10 @@
             <Button Content="{Binding FullScreenButtonText}" ToolTip.Tip="全螢幕模式 (F11 / Esc 退出)" Classes="tool" Padding="8,4" Command="{Binding ToggleFullScreenCommand}" />
           </StackPanel>
 
-          <!-- Group 4: Playback & Settings -->
+          <!-- Group 4: Playback, Remote Backup & Settings -->
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,0,2">
             <Button Content="{Binding PlaybackToggleButtonText}" Classes="tool" Padding="8,4" Command="{Binding TogglePlaybackModeCommand}" ToolTip.Tip="依目前站點切換遠端錄影回放（多畫面子碼流 / 單畫面主碼流）" />
+            <Button Content="💾 備份錄影" Classes="tool" Padding="8,4" Click="OnOpenRemoteBackupClick" ToolTip.Tip="從遠端 DVR / NVR 下載指定時段與通道錄影，匯出為標準含聲 MP4" />
             <Button Content="⚙ 設定" ToolTip.Tip="畫面比例、字體大小、清單位置、顯示資訊、語音降噪、錄影夾、匯入／匯出與授權管理" Classes="tool" Padding="10,4" Click="OnOpenSettingsDialogClick" />
           </StackPanel>
         </WrapPanel>
@@ -453,11 +454,12 @@
                       Command="{Binding CyclePlaybackFastForwardCommand}" />
             </StackPanel>
 
-            <!-- Group 3: Playback Clock & Live Return -->
+            <!-- Group 3: Playback Clock, Quick Backup & Live Return -->
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,2,0,2">
               <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,3">
                 <TextBlock Text="{Binding CurrentPlaybackClockText}" FontSize="{DynamicResource FontSizeMd}" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center" />
               </Border>
+              <Button Content="💾 備份此段" ToolTip.Tip="以目前回放站點、通道與時間點開啟遠端錄影備份視窗" Classes="tool" Padding="9,4" Click="OnOpenRemoteBackupClick" />
               <Button Content="🔴 返回即時" Classes="tool" Padding="9,4" Command="{Binding SwitchToLiveModeCommand}" />
             </StackPanel>
           </WrapPanel>
