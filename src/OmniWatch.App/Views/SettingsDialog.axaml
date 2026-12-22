@@ -215,6 +215,45 @@
                      TextWrapping="Wrap" />
         </StackPanel>
       </Border>
+
+      <!-- Section 4: Software Version & Auto Update -->
+      <Border Background="#131C2E"
+              BorderBrush="#24344D"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="14">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="軟體版本與自動更新"
+                         FontSize="{DynamicResource FontSizeMd}"
+                         FontWeight="SemiBold"
+                         Foreground="#38BDF8" />
+              <TextBlock Text="{Binding AppVersionDisplayText, StringFormat='目前版本：{0}'}"
+                         FontSize="{DynamicResource FontSizeXs}"
+                         Foreground="#94A3B8" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    x:Name="CheckUpdateButton"
+                    Content="🔄 立即檢查更新"
+                    Classes="tool"
+                    Padding="10,6"
+                    VerticalAlignment="Center"
+                    Click="OnCheckForUpdateClick" />
+          </Grid>
+
+          <CheckBox IsChecked="{Binding AutoCheckUpdatesOnStartup}"
+                    Content="啟動時自動背景檢查新版本（不打斷即時監控畫面）"
+                    FontSize="{DynamicResource FontSizeSm}"
+                    Foreground="#E2E8F0" />
+
+          <TextBlock x:Name="UpdateCheckStatusText"
+                     IsVisible="False"
+                     FontSize="{DynamicResource FontSizeXs}"
+                     Foreground="#34D399"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
     </StackPanel>
 
     <!-- Footer -->

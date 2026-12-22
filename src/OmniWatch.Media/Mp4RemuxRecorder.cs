@@ -31,6 +31,7 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
     private bool _headerWritten;
     private bool _disposed;
     private readonly bool _includeAudio;
+    private readonly bool _useFastStart;
     private long _lastVideoPtsMs = -1;
     private long _audioSamplesWritten;
     private long _videoFramesWritten;
@@ -47,10 +48,15 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
     public long LastVideoPtsMs => Interlocked.Read(ref _lastVideoPtsMs);
     public TimeSpan Elapsed => _clock.Elapsed;
 
-    public Mp4RemuxRecorder(string outputPath, bool enableNoiseReduction = true, bool includeAudio = true)
+    public Mp4RemuxRecorder(
+        string outputPath,
+        bool enableNoiseReduction = true,
+        bool includeAudio = true,
+        bool useFastStart = false)
     {
         OutputPath = outputPath;
         _includeAudio = includeAudio;
+        _useFastStart = useFastStart;
         _audioDecoder.NoiseReductionEnabled = enableNoiseReduction;
         var dir = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrWhiteSpace(dir))
@@ -233,7 +239,10 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
         par->codec_id = codecId;
         par->width = keyFrame.Width > 0 ? keyFrame.Width : 1280;
         par->height = keyFrame.Height > 0 ? keyFrame.Height : 720;
-        par->codec_tag = 0;
+        // Use standard "hvc1" FourCC for H.265 in MP4 so Apple/QuickTime/Windows players & browsers decode natively
+        par->codec_tag = codecId == AVCodecID.AV_CODEC_ID_HEVC
+            ? (uint)('h' | ('v' << 8) | ('c' << 16) | ('1' << 24))
+            : 0u;
 
         var paramSets = ExtractParameterSets(keyFrame.Payload, keyFrame.Codec);
         if (paramSets.Length > 0)
@@ -262,7 +271,7 @@ public sealed unsafe class Mp4RemuxRecorder : IDisposable
         }
 
         AVDictionary* opts = null;
-        ffmpeg.av_dict_set(&opts, "movflags", "frag_keyframe+empty_moov", 0);
+        ffmpeg.av_dict_set(&opts, "movflags", _useFastStart ? "+faststart" : "frag_keyframe+empty_moov+default_base_moof", 0);
         var ret = ffmpeg.avformat_write_header(_fmtCtx, &opts);
         if (opts != null) ffmpeg.av_dict_free(&opts);
 

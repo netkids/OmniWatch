@@ -103,7 +103,7 @@ public partial class RemoteBackupDialog : Window
         else
         {
             StartBackupButton.IsEnabled = false;
-            StatusTitleText.Text = "尚無已設定的 DVR 站點，請先從主視窗左側新增站點。";
+            ShowSetupValidation("尚無已設定的 DVR 站點，請先從主視窗左側新增站點。");
         }
     }
 
@@ -187,6 +187,31 @@ public partial class RemoteBackupDialog : Window
                     ? "⚠️ HLS / HTTP 公開直播串流不含遠端錄影檔，無法下載歷史錄影。"
                     : "⚠️ 通用 RTSP 協定未定義標準回放語法；若為海康、大華、雄邁、宇視、iCatch 或 ONVIF Profile G 設備，建議先將站點改為對應協定再備份。";
             }
+        }
+
+        // Show native high-speed backup capability badge for supported brands
+        if (HighSpeedInfoBanner is not null && HighSpeedInfoText is not null)
+        {
+            var hsHint = ep.Protocol switch
+            {
+                DvrProtocolType.Hikvision =>
+                    OmniWatch.Protocols.Hikvision.HikvisionSdkNative.DetectInstalledSdk(out _)
+                        ? "⚡ 高速備份就緒：將優先使用海康原生高速下載通道 (NET_DVR_GetFileByTime_V40)，5x–30x 滿速下載並零轉碼封裝 MP4。"
+                        : "⚡ 將優先嘗試海康 RTSP 不限速通道 (Rate-Control: no)；安裝海康官方 HCNetSDK 後可解鎖 8000 埠 5x–30x 原生高速檔案下載。",
+                DvrProtocolType.Dahua =>
+                    OmniWatch.Protocols.Dahua.DahuaSdkNative.DetectInstalledSdk(out _)
+                        ? "⚡ 高速備份就緒：將優先使用大華原生高速下載通道 (CLIENT_DownloadByTimeEx)，5x–30x 滿速下載並即時轉封裝 MP4。"
+                        : "⚡ 將優先嘗試大華 RTSP 不限速通道 (Rate-Control: no)；安裝大華官方 NetSDK 後可解鎖 37777 埠 5x–30x 原生高速下載。",
+                DvrProtocolType.ICatchHttp or DvrProtocolType.TutkP2p =>
+                    "⚡ 高速備份就緒：將自動啟用 iCatch 高速模式 (complete=1) 並支援多通道單一連線並行下載。",
+                DvrProtocolType.XMeye =>
+                    "⚡ 高速備份就緒：將自動啟用雄邁 DVRIP 原生高速下載命令 (OPPlayBack DownloadStart，免安裝 SDK)。",
+                DvrProtocolType.Onvif or DvrProtocolType.Uniview =>
+                    "⚡ 高速備份就緒：將自動送出 ONVIF / RTSP 不限速標頭 (Rate-Control: no)，若設備不支援將無縫切換標準回放。",
+                _ => null
+            };
+            HighSpeedInfoBanner.IsVisible = !string.IsNullOrWhiteSpace(hsHint);
+            HighSpeedInfoText.Text = hsHint ?? string.Empty;
         }
 
         var activeChannels = _vm?.GetActiveChannelsForEndpoint(ep.Id) ?? [];
@@ -310,14 +335,44 @@ public partial class RemoteBackupDialog : Window
         }
     }
 
+    private void ShowSetupValidation(string message)
+    {
+        if (SetupValidationBanner is null || SetupValidationText is null) return;
+        SetupValidationText.Text = message;
+        SetupValidationBanner.IsVisible = !string.IsNullOrWhiteSpace(message);
+    }
+
+    private void SwitchToProgressView(bool showProgress)
+    {
+        SetupScrollViewer.IsVisible = !showProgress;
+        ProgressDashboardPanel.IsVisible = showProgress;
+    }
+
+    private void OnBackToSetupClick(object? sender, RoutedEventArgs e)
+    {
+        if (_isRunning) return;
+        SwitchToProgressView(false);
+        StartBackupButton.Content = "💾 開始備份";
+    }
+
     private async void OnStartBackupClick(object? sender, RoutedEventArgs e)
     {
         if (_vm is null || _isRunning) return;
 
+        // If user is currently viewing a finished result screen and clicks '再次備份', go back to setup view first
+        if (ProgressDashboardPanel.IsVisible && !_isRunning)
+        {
+            SwitchToProgressView(false);
+            StartBackupButton.Content = "💾 開始備份";
+            return;
+        }
+
+        ShowSetupValidation(string.Empty);
+
         var ep = GetSelectedEndpoint();
         if (ep is null)
         {
-            StatusTitleText.Text = "請先選擇 DVR 站點。";
+            ShowSetupValidation("請先選擇 DVR 站點。");
             return;
         }
 
@@ -328,7 +383,7 @@ public partial class RemoteBackupDialog : Window
 
         if (selectedChannels.Count == 0)
         {
-            StatusTitleText.Text = "請至少勾選一個要備份的通道。";
+            ShowSetupValidation("請至少勾選一個要備份的通道。");
             return;
         }
 
@@ -336,7 +391,7 @@ public partial class RemoteBackupDialog : Window
         var end = GetEndDateTime();
         if (end <= start)
         {
-            StatusTitleText.Text = "結束時間必須晚於開始時間。";
+            ShowSetupValidation("結束時間必須晚於開始時間。");
             return;
         }
 
@@ -417,8 +472,19 @@ public partial class RemoteBackupDialog : Window
             ChannelStatusListPanel.Children.Add(card);
         }
 
+        // Switch immediately to the pinned full-view Progress Dashboard so the user sees progress without scrolling
+        var chSummary = selectedChannels.Count <= 6
+            ? string.Join(", ", selectedChannels.Select(c => $"CH{c + 1:D2}"))
+            : $"CH{selectedChannels[0] + 1:D2} 等共 {selectedChannels.Count} 路";
+        var qLabel = quality == StreamQualityProfile.MainStream ? "主碼流" : "子碼流";
+        var rangeLabel = start.Date == end.Date
+            ? $"{start:MM/dd HH:mm:ss} ~ {end:HH:mm:ss}"
+            : $"{start:MM/dd HH:mm:ss} ~ {end:MM/dd HH:mm:ss}";
+        RunTargetSummaryText.Text = $"📌 {ep.DisplayLabel} · {chSummary} · {rangeLabel} ({DurationSummaryText.Text}) · {qLabel}";
+        BackToSetupButton.IsVisible = false;
+        SwitchToProgressView(true);
+
         SetRunningState(true);
-        TelemetryStrip.IsVisible = true;
         MetricChannelsText.Text = $"0 / {selectedChannels.Count}";
         MetricElapsedText.Text = "00:00";
         MetricEtaText.Text = "連線中...";
@@ -427,7 +493,7 @@ public partial class RemoteBackupDialog : Window
         OverallProgressBar.IsIndeterminate = true;
         OverallProgressBar.Value = 0;
         OverallPercentText.Text = "連線中...";
-        StatusTitleText.Text = $"正在啟動遠端備份：{ep.DisplayLabel}（共 {selectedChannels.Count} 路）...";
+        StatusTitleText.Text = $"正在啟動遠端高速備份：{ep.DisplayLabel}（共 {selectedChannels.Count} 路）...";
         Title = $"[連線中] 備份 {ep.DisplayLabel} — OmniWatch";
         _vm.UpdateRemoteBackupProgress(true, 0, true, $"💾 備份連線中 ({ep.DisplayLabel})");
 
@@ -479,6 +545,8 @@ public partial class RemoteBackupDialog : Window
             _backupCts?.Dispose();
             _backupCts = null;
             SetRunningState(false);
+            BackToSetupButton.IsVisible = true;
+            StartBackupButton.Content = "⚙ 重新備份";
         }
     }
 
@@ -528,7 +596,10 @@ public partial class RemoteBackupDialog : Window
             row.PercentText.Foreground = brush;
             row.Bar.Foreground = brush;
 
-            bool chIndeterminate = ch.State == RemoteBackupChannelState.Downloading && ch.VideoFrames == 0;
+            bool chIndeterminate = ch.State == RemoteBackupChannelState.Downloading
+                && ch.VideoFrames == 0
+                && ch.BytesWritten == 0
+                && ch.ProgressPercent < 0.5;
             row.Bar.IsIndeterminate = chIndeterminate;
             row.Bar.Value = ch.State == RemoteBackupChannelState.Failed ? 0 : ch.ProgressPercent;
             row.PercentText.Text = chIndeterminate

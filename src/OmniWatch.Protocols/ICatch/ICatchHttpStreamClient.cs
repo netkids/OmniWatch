@@ -12,7 +12,7 @@ namespace OmniWatch.Protocols.ICatch;
 /// Supports Basic + Digest authentication, Magic UUID session header, HTTPS redirect,
 /// multi-channel video/audio bitmask multiplexing, and Main (hq=1) / Sub (hq=0) stream selection.
 /// </summary>
-public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
+public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe, IDvrMultiChannelHighSpeedBackupClient
 {
     private const string EncryptedCmdMarker = "13GebbKshj4qesbTme2YrTc0AOpugbKy";
     private readonly HttpClient _httpClient;
@@ -55,14 +55,16 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
         IReadOnlyCollection<int> audioChannelIndices,
         StreamQualityProfile quality,
         long playbackStartUnix = -1,
-        long playbackEndUnix = -1)
+        long playbackEndUnix = -1,
+        bool completeMode = false)
     {
         var mask = BuildChannelBitmask(channelIndices);
         var audioMask = BuildChannelBitmask(audioChannelIndices);
         var hq = quality == StreamQualityProfile.MainStream ? 1 : 0;
         var beg = playbackStartUnix >= 0 ? playbackStartUnix : -1;
         var end = playbackEndUnix >= 0 ? playbackEndUnix : -1;
-        return $"/cgi-bin/net_video.cgi?hq={hq}&iframe={mask}&pframe={mask}&audio={audioMask}&complete=0&beg={beg}&end={end}&ivs=0";
+        var complete = completeMode ? 1 : 0;
+        return $"/cgi-bin/net_video.cgi?hq={hq}&iframe={mask}&pframe={mask}&audio={audioMask}&complete={complete}&beg={beg}&end={end}&ivs=0";
     }
 
     public async Task StreamAsync(
@@ -119,6 +121,124 @@ public sealed class ICatchHttpStreamClient : IDvrStreamClient, IDvrDeviceProbe
         {
             ICatchFrameParser.ParseMultipartPart(part.Span, endpoint.Id, quality, onVideoFrame, onAudioFrame);
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<bool> TryHighSpeedBackupAsync(
+        DvrEndpoint endpoint,
+        int channelIndex,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<double, long, string>? onNativeProgress,
+        CancellationToken cancellationToken)
+    {
+        return TryHighSpeedBackupMultiChannelAsync(
+            endpoint,
+            [channelIndex],
+            quality,
+            startUnix,
+            endUnix,
+            includeAudio,
+            onVideoFrame,
+            onAudioFrame,
+            onStatus: s => onNativeProgress?.Invoke(0, 0, s.Message),
+            cancellationToken);
+    }
+
+    public async Task<bool> TryHighSpeedBackupMultiChannelAsync(
+        DvrEndpoint endpoint,
+        IReadOnlyCollection<int> channelIndices,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<StreamStatusUpdate>? onStatus,
+        CancellationToken cancellationToken)
+    {
+        if (endpoint.IsLikelyTutkP2pSerial)
+        {
+            await using var p2pClient = new TutkP2pTunnelStreamClient();
+            return await p2pClient.TryHighSpeedBackupMultiChannelAsync(
+                endpoint, channelIndices, quality, startUnix, endUnix,
+                includeAudio, onVideoFrame, onAudioFrame, onStatus, cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyCollection<int> audioChannels = includeAudio && onAudioFrame is not null
+            ? channelIndices
+            : Array.Empty<int>();
+        var pathAndQuery = BuildNetVideoPath(
+            channelIndices, audioChannels, quality, startUnix, endUnix, completeMode: true);
+        var magic = Convert.ToBase64String(Guid.NewGuid().ToByteArray());
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await SendAuthenticatedGetAsync(endpoint, pathAndQuery, magic, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+
+        using (response)
+        {
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                throw new UnauthorizedAccessException(
+                    $"iCatch / DVR 帳號或密碼錯誤 (HTTP {(int)response.StatusCode})，已停止自動重試以避免主機鎖定帳號。");
+            }
+
+            if (!response.IsSuccessStatusCode)
+                return false;
+
+            var boundary = ExtractBoundary(response.Content.Headers.ContentType) ?? "----DVRBoundary";
+            onStatus?.Invoke(new StreamStatusUpdate(
+                endpoint.Id,
+                quality,
+                StreamConnectionState.Streaming,
+                $"⚡ iCatch 高速通道 (complete=1 · {channelIndices.Count} 路並行) 下載中..."));
+
+            bool emittedAnyFrame = false;
+            void TrackedVideo(EncodedVideoFrame frame)
+            {
+                emittedAnyFrame = true;
+                onVideoFrame(frame);
+            }
+
+            try
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                var reader = new MultipartStreamReader(stream, boundary);
+                await reader.ReadPartsAsync(part =>
+                {
+                    ICatchFrameParser.ParseMultipartPart(
+                        part.Span, endpoint.Id, quality, TrackedVideo, includeAudio ? onAudioFrame : null);
+                }, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return emittedAnyFrame;
+            }
+        }
     }
 
     public async Task<DvrDeviceInfo?> ProbeAsync(DvrEndpoint endpoint, CancellationToken cancellationToken)

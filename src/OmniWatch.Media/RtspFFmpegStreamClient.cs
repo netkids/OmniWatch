@@ -12,7 +12,7 @@ namespace OmniWatch.Media;
 /// - Automatic H.264/H.265 AVCC/HVCC -> Annex-B conversion &amp; SPS/PPS extradata injection for instant GPU decode.
 /// - Native audio extraction (AAC with ADTS framing, G.711 A-law, G.711 u-law, LPCM) for live audio, denoising &amp; MP4 recording.
 /// </summary>
-public sealed class RtspFFmpegStreamClient : IDvrStreamClient
+public sealed class RtspFFmpegStreamClient : IDvrStreamClient, IDvrHighSpeedBackupClient
 {
     public delegate Task<string> StreamUrlResolverDelegate(
         DvrEndpoint endpoint,
@@ -147,6 +147,67 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
         }
     }
 
+    public async Task<bool> TryHighSpeedBackupAsync(
+        DvrEndpoint endpoint,
+        int channelIndex,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<double, long, string>? onNativeProgress,
+        CancellationToken cancellationToken)
+    {
+        if (!FFmpegBootstrap.IsInitialized)
+            return false;
+
+        // Only RTSP-based protocols support Rate-Control: no (HLS/HTTP does not)
+        if (endpoint.Protocol == DvrProtocolType.HlsHttp)
+            return false;
+
+        var url = _urlResolver is not null
+            ? await _urlResolver(endpoint, channelIndex, quality, startUnix, endUnix, cancellationToken).ConfigureAwait(false)
+            : BuildDefaultRtspUrl(endpoint, channelIndex, quality);
+
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        bool emittedVideo = false;
+        void TrackedVideo(EncodedVideoFrame frame)
+        {
+            emittedVideo = true;
+            onVideoFrame(frame);
+        }
+
+        try
+        {
+            await Task.Run(() => RunChannelStream(
+                endpoint, channelIndex, quality, url,
+                includeAudio && onAudioFrame is not null,
+                TrackedVideo, onAudioFrame,
+                onStatus: s => onNativeProgress?.Invoke(0, 0, s.Message),
+                startUnix, endUnix, cancellationToken,
+                onAuthVerified: null,
+                highSpeedRateControlNo: true), cancellationToken).ConfigureAwait(false);
+            return emittedVideo;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch when (!emittedVideo)
+        {
+            // Device rejected Rate-Control: no -> fall back seamlessly to standard RTSP playback
+            return false;
+        }
+    }
+
     private static unsafe void RunChannelStream(
         DvrEndpoint endpoint,
         int channelIndex,
@@ -159,7 +220,8 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
         long playbackStartUnix,
         long playbackEndUnix,
         CancellationToken ct,
-        Action? onAuthVerified = null)
+        Action? onAuthVerified = null,
+        bool highSpeedRateControlNo = false)
     {
         AVFormatContext* fmtCtx = null;
         AVDictionary* opts = null;
@@ -187,16 +249,25 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
                 ffmpeg.av_dict_set(&opts, "rw_timeout", "8000000", 0);
 
                 // ONVIF Profile G Replay requires standard RTSP headers (Require: onvif-replay + Range: clock=...)
+                // Adding Rate-Control: no requests unthrottled full-speed download per ONVIF Profile G / RFC 7826.
+                var extraHeaders = string.Empty;
                 if (endpoint.Protocol == DvrProtocolType.Onvif && playbackStartUnix > 0)
                 {
                     var startUtc = DateTimeOffset.FromUnixTimeSeconds(playbackStartUnix).UtcDateTime;
                     var endUtc = playbackEndUnix > playbackStartUnix
                         ? DateTimeOffset.FromUnixTimeSeconds(playbackEndUnix).UtcDateTime
                         : startUtc.AddHours(2);
-                    var onvifHeaders =
+                    extraHeaders +=
                         $"Require: onvif-replay\r\n" +
                         $"Range: clock={startUtc:yyyyMMdd}T{startUtc:HHmmss}Z-{endUtc:yyyyMMdd}T{endUtc:HHmmss}Z\r\n";
-                    ffmpeg.av_dict_set(&opts, "headers", onvifHeaders, 0);
+                }
+                if (highSpeedRateControlNo && playbackStartUnix > 0)
+                {
+                    extraHeaders += "Rate-Control: no\r\n";
+                }
+                if (!string.IsNullOrEmpty(extraHeaders))
+                {
+                    ffmpeg.av_dict_set(&opts, "headers", extraHeaders, 0);
                 }
             }
             ffmpeg.av_dict_set(&opts, "fflags", "nobuffer", 0);
@@ -310,7 +381,9 @@ public sealed class RtspFFmpegStreamClient : IDvrStreamClient
             if (videoStreamIdx < 0 || videoCodec == VideoCodecType.Unknown)
                 throw new NotSupportedException($"{protoTag} 串流中找不到 H.264 / H.265 視訊軌");
 
-            var modeTag = playbackStartUnix > 0 ? "回放" : "即時";
+            var modeTag = playbackStartUnix > 0
+                ? (highSpeedRateControlNo ? "⚡ 高速不限速下載 (Rate-Control: no)" : "回放")
+                : "即時";
             onStatus?.Invoke(new StreamStatusUpdate(
                 endpoint.Id, quality, StreamConnectionState.Streaming,
                 $"{protoTag} {modeTag}串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));

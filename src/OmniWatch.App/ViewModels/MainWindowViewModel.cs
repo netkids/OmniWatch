@@ -86,6 +86,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private bool _autoPlayOnStartup = true;
     [ObservableProperty] private bool _showOverlayInfo = false;
     [ObservableProperty] private bool _enableAudioNoiseReduction = true;
+    [ObservableProperty] private bool _autoCheckUpdatesOnStartup = true;
+    [ObservableProperty] private bool _hasAvailableUpdate;
+    [ObservableProperty] private string _availableUpdateBadgeText = string.Empty;
     [ObservableProperty] private bool _enableAiDetection;
     [ObservableProperty] private bool _enableAiAutoRecord;
     [ObservableProperty] private string _aiStatusText = "AI：待命";
@@ -112,6 +115,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private double _remoteBackupPercent;
     [ObservableProperty] private bool _isRemoteBackupIndeterminate;
     [ObservableProperty] private string _remoteBackupStatusText = string.Empty;
+
+    public AppUpdateInfo? AvailableUpdateInfo { get; private set; }
+
+    public string AppVersionDisplayText =>
+        $"v{AppUpdateService.GetCurrentVersionString()}（{(PortableAssetExtractor.IsPortableSingleFile ? "單檔可攜版" : "安裝版")}）";
+
+    private static readonly AppUpdateService SharedUpdateService = new();
 
     /// <summary>
     /// True when viewing a basic single DVR endpoint and the user has added channels from other DVR endpoints
@@ -200,6 +210,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         AutoPlayOnStartup = _config.AutoPlayOnStartup;
         ShowOverlayInfo = _config.ShowOverlayInfo;
         EnableAudioNoiseReduction = _config.EnableAudioNoiseReduction;
+        AutoCheckUpdatesOnStartup = _config.AutoCheckUpdatesOnStartup;
         _audioEngine.NoiseReductionEnabled = EnableAudioNoiseReduction;
         FontScale = _config.FontScale;
         SidebarPosition = _config.SidebarPosition;
@@ -247,6 +258,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             EnableAiDetection = true;
         if (_config.EnableAiAutoRecord)
             EnableAiAutoRecord = true;
+
+        if (AutoCheckUpdatesOnStartup)
+            _ = CheckForUpdateInBackgroundAsync();
     }
 
     partial void OnStretchModeChanged(VideoStretchMode value)
@@ -267,6 +281,70 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
         _config.ShowOverlayInfo = value;
         SaveConfigSafe();
+    }
+
+    partial void OnAutoCheckUpdatesOnStartupChanged(bool value)
+    {
+        _config.AutoCheckUpdatesOnStartup = value;
+        SaveConfigSafe();
+    }
+
+    public void SaveConfigNow() => SaveConfigSafe();
+
+    public void SkipUpdateVersion(string version)
+    {
+        _config.SkippedUpdateVersion = version;
+        SaveConfigSafe();
+        HasAvailableUpdate = false;
+        AvailableUpdateBadgeText = string.Empty;
+        ActivityStatusText = $"已略過版本 v{version} 的更新提醒（之後有更新版本時仍會通知）。";
+    }
+
+    public async Task<AppUpdateInfo> CheckForUpdateAsync(bool silent = false, CancellationToken ct = default)
+    {
+        var info = await SharedUpdateService
+            .CheckForUpdateAsync(PortableAssetExtractor.IsPortableSingleFile, ct: ct)
+            .ConfigureAwait(false);
+
+        bool skipped = silent &&
+                       !string.IsNullOrWhiteSpace(_config.SkippedUpdateVersion) &&
+                       string.Equals(_config.SkippedUpdateVersion, info.LatestVersion, StringComparison.OrdinalIgnoreCase);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (info.IsUpdateAvailable && !skipped)
+            {
+                AvailableUpdateInfo = info;
+                HasAvailableUpdate = true;
+                AvailableUpdateBadgeText = $"✨ 有新版本 v{info.LatestVersion}";
+                if (!silent)
+                    ActivityStatusText = $"發現 OmniWatch 新版本 v{info.LatestVersion}（目前 v{info.CurrentVersion}）。";
+            }
+            else if (!silent)
+            {
+                if (!info.IsUpdateAvailable)
+                {
+                    HasAvailableUpdate = false;
+                    AvailableUpdateBadgeText = string.Empty;
+                }
+                ActivityStatusText = $"目前已是最新版本 v{info.CurrentVersion}。";
+            }
+        });
+
+        return info;
+    }
+
+    private async Task CheckForUpdateInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+            await CheckForUpdateAsync(silent: true).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Never surface transient network errors during silent startup update checks
+        }
     }
 
     partial void OnEnableAudioNoiseReductionChanged(bool value)
@@ -489,7 +567,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// Smart Dahua client: uses official NetSDK (port 37777) when configured with SDK port and no RTSP port,
     /// OR automatically falls back to port 37777 if RTSP port (e.g. 554) is unreachable while port 37777 is configured.
     /// </summary>
-    private sealed class DahuaHybridStreamClient : IDvrStreamClient
+    private sealed class DahuaHybridStreamClient : IDvrStreamClient, IDvrHighSpeedBackupClient
     {
         private readonly DahuaSdkStreamClient _sdkClient = new();
         private readonly RtspFFmpegStreamClient _rtspClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
@@ -541,6 +619,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
                 playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
         }
 
+        public async Task<bool> TryHighSpeedBackupAsync(
+            DvrEndpoint endpoint,
+            int channelIndex,
+            StreamQualityProfile quality,
+            long startUnix,
+            long endUnix,
+            bool includeAudio,
+            Action<EncodedVideoFrame> onVideoFrame,
+            Action<EncodedAudioFrame>? onAudioFrame,
+            Action<double, long, string>? onNativeProgress,
+            CancellationToken cancellationToken)
+        {
+            bool hasSdkPort =
+                endpoint.Port is > 0 and not (80 or 443 or 554) &&
+                string.IsNullOrWhiteSpace(endpoint.RtspMainUrlTemplate);
+
+            if (hasSdkPort && DahuaSdkNative.EnsureInitialized(out _))
+            {
+                if (await _sdkClient.TryHighSpeedBackupAsync(
+                    endpoint, channelIndex, quality, startUnix, endUnix, includeAudio,
+                    onVideoFrame, onAudioFrame, onNativeProgress, cancellationToken).ConfigureAwait(false))
+                    return true;
+            }
+
+            if (endpoint.RtspPort.HasValue || !hasSdkPort)
+            {
+                return await _rtspClient.TryHighSpeedBackupAsync(
+                    endpoint, channelIndex, quality, startUnix, endUnix, includeAudio,
+                    onVideoFrame, onAudioFrame, onNativeProgress, cancellationToken).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+
         private static async Task<bool> IsTcpPortReachableAsync(string host, int port, CancellationToken ct)
         {
             try
@@ -568,7 +680,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// Smart Hikvision client: automatically uses official HCNetSDK (port 8000) when endpoint is configured
     /// with an SDK port (e.g. 8000) and HCNetSDK.dll is installed; uses standard RTSP/ISAPI otherwise.
     /// </summary>
-    private sealed class HikvisionHybridStreamClient : IDvrStreamClient
+    private sealed class HikvisionHybridStreamClient : IDvrStreamClient, IDvrHighSpeedBackupClient
     {
         private readonly HikvisionSdkStreamClient _sdkClient = new();
         private readonly RtspFFmpegStreamClient _rtspClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
@@ -632,6 +744,49 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
                 playbackStartUnix, playbackEndUnix).ConfigureAwait(false);
         }
 
+        public async Task<bool> TryHighSpeedBackupAsync(
+            DvrEndpoint endpoint,
+            int channelIndex,
+            StreamQualityProfile quality,
+            long startUnix,
+            long endUnix,
+            bool includeAudio,
+            Action<EncodedVideoFrame> onVideoFrame,
+            Action<EncodedAudioFrame>? onAudioFrame,
+            Action<double, long, string>? onNativeProgress,
+            CancellationToken cancellationToken)
+        {
+            if (endpoint.IsHikvisionEzvizSerial)
+            {
+                if (!HikvisionSdkNative.EnsureInitialized(out _))
+                    return false;
+                return await _sdkClient.TryHighSpeedBackupAsync(
+                    endpoint, channelIndex, quality, startUnix, endUnix, includeAudio,
+                    onVideoFrame, onAudioFrame, onNativeProgress, cancellationToken).ConfigureAwait(false);
+            }
+
+            bool hasSdkPort =
+                endpoint.Port is > 0 and not (80 or 443 or 554) &&
+                string.IsNullOrWhiteSpace(endpoint.RtspMainUrlTemplate);
+
+            if (hasSdkPort && HikvisionSdkNative.EnsureInitialized(out _))
+            {
+                if (await _sdkClient.TryHighSpeedBackupAsync(
+                    endpoint, channelIndex, quality, startUnix, endUnix, includeAudio,
+                    onVideoFrame, onAudioFrame, onNativeProgress, cancellationToken).ConfigureAwait(false))
+                    return true;
+            }
+
+            if (endpoint.RtspPort.HasValue || !hasSdkPort)
+            {
+                return await _rtspClient.TryHighSpeedBackupAsync(
+                    endpoint, channelIndex, quality, startUnix, endUnix, includeAudio,
+                    onVideoFrame, onAudioFrame, onNativeProgress, cancellationToken).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+
         private static async Task<bool> IsTcpPortReachableAsync(string host, int port, CancellationToken ct)
         {
             try
@@ -659,10 +814,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// Routes XMeye / iCSee playback via pure-C# native DVRIP (TCP 34567), and for live streams automatically uses
     /// pure-C# TCP 34567 (OPMonitor, zero SDK DLL required) when Port=34567 is configured or RTSP 554 is unreachable.
     /// </summary>
-    private sealed class XMeyeHybridStreamClient : IDvrStreamClient
+    private sealed class XMeyeHybridStreamClient : IDvrStreamClient, IDvrHighSpeedBackupClient
     {
         private readonly RtspFFmpegStreamClient _liveClient = new(VendorStreamUrlResolver.ResolveUrlAsync);
         private readonly XMeyeDvripPlaybackClient _dvripClient = new();
+
+        public Task<bool> TryHighSpeedBackupAsync(
+            DvrEndpoint endpoint,
+            int channelIndex,
+            StreamQualityProfile quality,
+            long startUnix,
+            long endUnix,
+            bool includeAudio,
+            Action<EncodedVideoFrame> onVideoFrame,
+            Action<EncodedAudioFrame>? onAudioFrame,
+            Action<double, long, string>? onNativeProgress,
+            CancellationToken cancellationToken)
+        {
+            return _dvripClient.TryHighSpeedBackupAsync(
+                endpoint, channelIndex, quality, startUnix, endUnix, includeAudio,
+                onVideoFrame, onAudioFrame, onNativeProgress, cancellationToken);
+        }
 
         public async Task StreamAsync(
             DvrEndpoint endpoint,

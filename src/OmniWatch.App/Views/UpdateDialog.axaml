@@ -1,0 +1,161 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OmniWatch.App.Views.UpdateDialog"
+        Title="OmniWatch — 軟體自動更新"
+        Icon="avares://OmniWatch/Assets/omniwatch.ico"
+        Width="580"
+        Height="520"
+        MinWidth="520"
+        MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F1623">
+
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="20">
+    <!-- Header + Version Comparison Card -->
+    <StackPanel Grid.Row="0" Spacing="10" Margin="0,0,0,12">
+      <StackPanel Spacing="3">
+        <TextBlock Text="✨ 發現 OmniWatch 新版本"
+                   FontSize="{DynamicResource FontSizeLg}"
+                   FontWeight="Bold"
+                   Foreground="#F8FAFC" />
+        <TextBlock x:Name="SubtitleText"
+                   Text="點擊下方「立即下載並安裝」即可自動完成升級並重新啟動 OmniWatch。"
+                   FontSize="{DynamicResource FontSizeXs}"
+                   Foreground="#94A3B8"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <Border Background="#131C2E"
+              BorderBrush="#0EA5E9"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="12,10">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6">
+          <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Background="#1E293B" CornerRadius="4" Padding="7,2">
+              <TextBlock x:Name="CurrentVersionText" Text="v1.0.0" FontSize="{DynamicResource FontSizeSm}" Foreground="#CBD5E1" FontWeight="SemiBold" />
+            </Border>
+            <TextBlock Text="→" FontSize="{DynamicResource FontSizeMd}" Foreground="#38BDF8" FontWeight="Bold" VerticalAlignment="Center" />
+            <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="7,2">
+              <TextBlock x:Name="LatestVersionText" Text="v1.0.1" FontSize="{DynamicResource FontSizeSm}" Foreground="#6EE7B7" FontWeight="Bold" />
+            </Border>
+          </StackPanel>
+
+          <TextBlock Grid.Row="0" Grid.Column="1"
+                     x:Name="PublishedDateText"
+                     Text=""
+                     FontSize="{DynamicResource FontSizeXs}"
+                     Foreground="#94A3B8"
+                     VerticalAlignment="Center" />
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                     x:Name="ModeAndSizeText"
+                     Text=""
+                     FontSize="{DynamicResource FontSizeXs}"
+                     Foreground="#7DD3FC"
+                     TextWrapping="Wrap" />
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Release Notes -->
+    <Border Grid.Row="1"
+            Background="#0B1220"
+            BorderBrush="#24344D"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="12,10">
+      <Grid RowDefinitions="Auto,*">
+        <TextBlock Grid.Row="0"
+                   x:Name="ReleaseTitleText"
+                   Text="版本更新內容"
+                   FontSize="{DynamicResource FontSizeSm}"
+                   FontWeight="SemiBold"
+                   Foreground="#38BDF8"
+                   Margin="0,0,0,6" />
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+          <TextBlock x:Name="ReleaseNotesText"
+                     Text=""
+                     FontSize="{DynamicResource FontSizeSm}"
+                     Foreground="#E2E8F0"
+                     TextWrapping="Wrap"
+                     LineHeight="20" />
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <!-- Download Progress Panel (Visible while downloading / installing) -->
+    <Border Grid.Row="2"
+            x:Name="DownloadProgressPanel"
+            IsVisible="False"
+            Background="#131C2E"
+            BorderBrush="#24344D"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="12,10"
+            Margin="0,12,0,0">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="DownloadStatusText"
+                     Text="正在下載更新檔..."
+                     FontSize="{DynamicResource FontSizeSm}"
+                     FontWeight="SemiBold"
+                     Foreground="#F1F5F9"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="1"
+                     x:Name="DownloadPercentText"
+                     Text="0%"
+                     FontSize="{DynamicResource FontSizeMd}"
+                     FontWeight="Bold"
+                     Foreground="#38BDF8"
+                     Margin="8,0,0,0" />
+        </Grid>
+        <ProgressBar x:Name="DownloadProgressBar"
+                     Minimum="0"
+                     Maximum="100"
+                     Value="0"
+                     Height="10"
+                     CornerRadius="5"
+                     Foreground="#0EA5E9"
+                     Background="#0B1220" />
+        <TextBlock x:Name="DownloadDetailText"
+                   Text="連線至 GitHub Releases 下載中..."
+                   FontSize="{DynamicResource FontSizeXs}"
+                   Foreground="#94A3B8" />
+      </StackPanel>
+    </Border>
+
+    <!-- Footer Buttons -->
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" Margin="0,14,0,0">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+        <Button x:Name="OpenGitHubButton"
+                Content="🌐 GitHub"
+                Classes="tool"
+                Padding="10,6"
+                Click="OnOpenGitHubClick" />
+        <Button x:Name="SkipVersionButton"
+                Content="略過此版本"
+                Classes="tool"
+                Padding="10,6"
+                Click="OnSkipVersionClick" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="LaterOrCancelButton"
+                Content="稍後提醒"
+                Classes="tool"
+                MinWidth="84"
+                HorizontalContentAlignment="Center"
+                Padding="10,6"
+                Click="OnLaterOrCancelClick" />
+        <Button x:Name="InstallNowButton"
+                Content="⬇ 立即下載並安裝"
+                Classes="accent"
+                MinWidth="136"
+                HorizontalContentAlignment="Center"
+                Padding="14,6"
+                Click="OnInstallNowClick" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

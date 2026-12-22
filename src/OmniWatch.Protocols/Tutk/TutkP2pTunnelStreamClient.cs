@@ -10,7 +10,7 @@ namespace OmniWatch.Protocols.Tutk;
 /// all live multi-channel, sub/main stream, audio, remote playback, and AI remote scanning
 /// seamlessly to ICatchHttpStreamClient.
 /// </summary>
-public sealed class TutkP2pTunnelStreamClient : IDvrStreamClient
+public sealed class TutkP2pTunnelStreamClient : IDvrStreamClient, IDvrMultiChannelHighSpeedBackupClient
 {
     private readonly ICatchHttpStreamClient _httpClient = new();
 
@@ -70,6 +70,91 @@ public sealed class TutkP2pTunnelStreamClient : IDvrStreamClient
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Invalidate broken tunnel so next reconnect re-establishes P2P cleanly
+            TutkTunnelSessionPool.Invalidate(uid, remotePort, endpoint.Username);
+            throw;
+        }
+    }
+
+    public Task<bool> TryHighSpeedBackupAsync(
+        DvrEndpoint endpoint,
+        int channelIndex,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<double, long, string>? onNativeProgress,
+        CancellationToken cancellationToken)
+    {
+        return TryHighSpeedBackupMultiChannelAsync(
+            endpoint,
+            [channelIndex],
+            quality,
+            startUnix,
+            endUnix,
+            includeAudio,
+            onVideoFrame,
+            onAudioFrame,
+            onStatus: s => onNativeProgress?.Invoke(0, 0, s.Message),
+            cancellationToken);
+    }
+
+    public async Task<bool> TryHighSpeedBackupMultiChannelAsync(
+        DvrEndpoint endpoint,
+        IReadOnlyCollection<int> channelIndices,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<StreamStatusUpdate>? onStatus,
+        CancellationToken cancellationToken)
+    {
+        var uid = TutkTunnelSessionPool.NormalizeUid(endpoint.Host);
+        var remotePort = endpoint.Port > 0 ? endpoint.Port : 80;
+
+        onStatus?.Invoke(new StreamStatusUpdate(
+            endpoint.Id,
+            quality,
+            StreamConnectionState.Connecting,
+            $"⚡ 正在建立 TUTK P2P 高速備份通道：{endpoint.DisplayLabel} ({uid})..."));
+
+        await using var lease = await TutkTunnelSessionPool
+            .AcquireAsync(uid, remotePort, endpoint.Username, endpoint.Password, cancellationToken)
+            .ConfigureAwait(false);
+
+        var tunneledEndpoint = new DvrEndpoint
+        {
+            Id = endpoint.Id,
+            Name = endpoint.Name,
+            Alias = endpoint.Alias,
+            Host = "127.0.0.1",
+            Port = lease.LocalPort,
+            Username = endpoint.Username,
+            Password = endpoint.Password,
+            Protocol = DvrProtocolType.ICatchHttp,
+            ChannelCount = endpoint.ChannelCount,
+            UseTls = false
+        };
+
+        try
+        {
+            return await _httpClient.TryHighSpeedBackupMultiChannelAsync(
+                tunneledEndpoint,
+                channelIndices,
+                quality,
+                startUnix,
+                endUnix,
+                includeAudio,
+                onVideoFrame,
+                onAudioFrame,
+                onStatus,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
             TutkTunnelSessionPool.Invalidate(uid, remotePort, endpoint.Username);
             throw;
         }

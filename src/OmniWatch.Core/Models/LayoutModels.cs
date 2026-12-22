@@ -387,6 +387,8 @@ public sealed class OmniWatchConfig
     public bool WasMaximizedOnLastClose { get; set; }
     public bool ShowOverlayInfo { get; set; } = false;
     public bool EnableAudioNoiseReduction { get; set; } = true;
+    public bool AutoCheckUpdatesOnStartup { get; set; } = true;
+    public string? SkippedUpdateVersion { get; set; }
     public bool EnableAiDetection { get; set; }
     public bool EnableAiAutoRecord { get; set; }
     public float AiConfidenceThreshold { get; set; } = 0.45f;

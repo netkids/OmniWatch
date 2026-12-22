@@ -161,6 +161,44 @@ public partial class SettingsDialog : Window
         DetectedBrandsPanel.IsVisible = false;
     }
 
+    private async void OnCheckForUpdateClick(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButton.Content = "⏳ 檢查中...";
+        UpdateCheckStatusText.IsVisible = true;
+        UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.Parse("#38BDF8"));
+        UpdateCheckStatusText.Text = "正在連線至 GitHub Releases 查詢最新版本...";
+
+        try
+        {
+            var info = await _vm.CheckForUpdateAsync(silent: false);
+            if (info.IsUpdateAvailable)
+            {
+                UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.Parse("#34D399"));
+                UpdateCheckStatusText.Text = $"✨ 發現新版本 v{info.LatestVersion}！正在開啟更新視窗...";
+                var dlg = new UpdateDialog(_vm, info);
+                await dlg.ShowDialog(this);
+            }
+            else
+            {
+                UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.Parse("#34D399"));
+                UpdateCheckStatusText.Text = $"✅ 目前已是最新版本 v{info.CurrentVersion}（最新發佈：v{info.LatestVersion}）。";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.Parse("#F87171"));
+            UpdateCheckStatusText.Text = $"❌ 檢查更新失敗：{ex.Message}";
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+            CheckUpdateButton.Content = "🔄 立即檢查更新";
+        }
+    }
+
     private async void OnOpenLicenseClick(object? sender, RoutedEventArgs e)
     {
         if (_vm is null) return;

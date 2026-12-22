@@ -10,7 +10,7 @@ namespace OmniWatch.Protocols.Hikvision;
 /// with automatic analog/IP channel offset mapping (byStartChan / byStartDChan=33), shared login session,
 /// MPEG-PS -> Annex-B H.264/H.265 + G.711/AAC demuxing, and SubStream-to-MainStream playback fallback.
 /// </summary>
-public sealed class HikvisionSdkStreamClient : IDvrStreamClient
+public sealed class HikvisionSdkStreamClient : IDvrStreamClient, IDvrHighSpeedBackupClient
 {
     public async Task StreamAsync(
         DvrEndpoint endpoint,
@@ -218,6 +218,268 @@ public sealed class HikvisionSdkStreamClient : IDvrStreamClient
                 item.Demuxer.Flush();
                 GC.KeepAlive(item.Callback);
             }
+
+            if (useEzvizCloud)
+                HikvisionSdkNative.DeleteOpenEzvizUser(userId);
+            else
+                HikvisionSdkNative.Logout(userId);
+        }
+    }
+
+    public async Task<bool> TryHighSpeedBackupAsync(
+        DvrEndpoint endpoint,
+        int channelIndex,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<double, long, string>? onNativeProgress,
+        CancellationToken cancellationToken)
+    {
+        if (!HikvisionSdkNative.EnsureInitialized(out _))
+            return false;
+        if (!HikvisionSdkNative.SupportsDownloadByTime)
+            return false;
+
+        ushort sdkPort = ResolveSdkPort(endpoint);
+        bool useEzvizCloud = endpoint.IsHikvisionEzvizSerial;
+
+        int userId = -1;
+        HikvisionSdkNative.NetDvrDeviceInfoV30 devInfo = default;
+
+        if (useEzvizCloud)
+        {
+            if (!HikvisionSdkNative.SupportsOpenEzviz)
+                return false;
+
+            var (cloudToken, cloudServerDefault, cloudAppIdDefault) = HikvisionSdkNative.GetCloudProvisionedEzviz();
+            var token = !string.IsNullOrWhiteSpace(endpoint.EzvizAccessToken)
+                ? endpoint.EzvizAccessToken.Trim()
+                : !string.IsNullOrWhiteSpace(cloudToken)
+                    ? cloudToken
+                    : Environment.GetEnvironmentVariable("OMNIWATCH_EZVIZ_ACCESS_TOKEN")?.Trim();
+            if (string.IsNullOrWhiteSpace(token))
+                return false;
+
+            var cloudServer = !string.IsNullOrWhiteSpace(endpoint.EzvizServerAddress)
+                ? endpoint.EzvizServerAddress.Trim()
+                : !string.IsNullOrWhiteSpace(cloudServerDefault)
+                    ? cloudServerDefault
+                    : "open.ys7.com";
+            var appId = !string.IsNullOrWhiteSpace(endpoint.EzvizAppId)
+                ? endpoint.EzvizAppId.Trim()
+                : cloudAppIdDefault;
+            ushort cloudPort = endpoint.Port is 443 or 80 ? (ushort)endpoint.Port : (ushort)443;
+
+            onNativeProgress?.Invoke(0, 0, $"海康雲端高速通道登入中 ({endpoint.Host.Trim()})...");
+
+            await Task.Run(() =>
+            {
+                userId = HikvisionSdkNative.CreateOpenEzvizUser(
+                    cloudServer, cloudPort, endpoint.Host, token, appId, out var infoV40);
+                devInfo = infoV40.struDeviceV30;
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (userId < 0)
+            {
+                var errCode = HikvisionSdkNative.GetLastError();
+                var msg = $"海康螢石雲／Hik-Connect 序列號登入失敗：{HikvisionSdkNative.FormatError(errCode)}";
+                if (errCode is 1 or 47 or 153 or 2189)
+                    throw new UnauthorizedAccessException(msg);
+                return false;
+            }
+        }
+        else
+        {
+            onNativeProgress?.Invoke(0, 0, $"海康 SDK 原生高速通道登入中 ({endpoint.Host}:{sdkPort})...");
+
+            await Task.Run(() =>
+            {
+                userId = HikvisionSdkNative.LoginV30(
+                    endpoint.Host,
+                    sdkPort,
+                    string.IsNullOrWhiteSpace(endpoint.Username) ? "admin" : endpoint.Username,
+                    endpoint.Password ?? string.Empty,
+                    out devInfo);
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (userId < 0)
+            {
+                var errCode = HikvisionSdkNative.GetLastError();
+                var msg = $"海康 8000 埠登入失敗 ({endpoint.Host}:{sdkPort})：{HikvisionSdkNative.FormatError(errCode)}";
+                if (errCode is 1 or 47 or 153)
+                    throw new UnauthorizedAccessException(msg);
+                return false;
+            }
+        }
+
+        string tempPsPath = Path.Combine(Path.GetTempPath(), $"ow_hik_{Guid.NewGuid():N}.ps");
+        int downloadHandle = -1;
+
+        try
+        {
+            int analogCount = devInfo.byChanNum;
+            int analogStart = devInfo.byStartChan > 0 ? devInfo.byStartChan : 1;
+            int digitalStart = devInfo.byStartDChan > 0 ? devInfo.byStartDChan : 33;
+            int realChannel = (analogCount > 0 && channelIndex < analogCount)
+                ? analogStart + channelIndex
+                : digitalStart + Math.Max(0, channelIndex - analogCount);
+
+            uint reqStreamType = quality == StreamQualityProfile.MainStream ? 0u : 1u;
+            DateTime startLocal = DateTimeOffset.FromUnixTimeSeconds(startUnix).LocalDateTime;
+            DateTime endLocal = DateTimeOffset.FromUnixTimeSeconds(endUnix).LocalDateTime;
+
+            downloadHandle = await Task.Run(() =>
+                HikvisionSdkNative.StartDownloadByTime(userId, realChannel, reqStreamType, startLocal, endLocal, tempPsPath),
+                cancellationToken).ConfigureAwait(false);
+
+            if (downloadHandle < 0)
+            {
+                var errCode = HikvisionSdkNative.GetLastError();
+                if (errCode == 152) // No recording file in this time range -> cleanly handled
+                    return true;
+                return false;
+            }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            long lastFileBytes = 0;
+            double lastActivitySec = 0;
+            int lastPos = 0;
+
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+
+                int pos = HikvisionSdkNative.GetDownloadPos(downloadHandle);
+                long fileBytes = 0;
+                try
+                {
+                    if (File.Exists(tempPsPath))
+                        fileBytes = new FileInfo(tempPsPath).Length;
+                }
+                catch { }
+
+                if (fileBytes > lastFileBytes || pos > lastPos)
+                {
+                    lastFileBytes = fileBytes;
+                    lastPos = Math.Max(lastPos, pos);
+                    lastActivitySec = sw.Elapsed.TotalSeconds;
+                }
+
+                if (pos == 100)
+                {
+                    onNativeProgress?.Invoke(92, fileBytes, $"海康高速下載完成 ({fileBytes / (1024.0 * 1024.0):F1} MB)，正在零轉碼封裝 MP4...");
+                    break;
+                }
+
+                if (pos == 200 || pos < 0)
+                {
+                    if (fileBytes >= 64 * 1024)
+                        break; // Demux what we already received
+                    return false;
+                }
+
+                if (pos == 0 && fileBytes == 0 && sw.Elapsed.TotalSeconds >= 15.0)
+                    break; // No data in range
+
+                if (fileBytes > 0 && sw.Elapsed.TotalSeconds - lastActivitySec >= 20.0)
+                    break; // Download stalled -> flush received file
+
+                double scaledPct = Math.Clamp(pos * 0.90, 0, 90);
+                double mb = fileBytes / (1024.0 * 1024.0);
+                double mbps = sw.Elapsed.TotalSeconds > 0.5 ? mb / sw.Elapsed.TotalSeconds : 0;
+                onNativeProgress?.Invoke(
+                    scaledPct,
+                    fileBytes,
+                    $"⚡ 海康原生高速下載中 {pos}% · {mb:F1} MB" + (mbps >= 0.05 ? $" ({mbps:F1} MB/s)" : ""));
+            }
+
+            // Must stop download handle BEFORE reading tempPsPath so HCNetSDK flushes & unlocks the file
+            HikvisionSdkNative.StopDownload(downloadHandle);
+            downloadHandle = -1;
+
+            if (!File.Exists(tempPsPath))
+                return true;
+
+            long totalPsBytes = new FileInfo(tempPsPath).Length;
+            if (totalPsBytes < 1024)
+                return true;
+
+            // Demux the downloaded MPEG-PS stream at full local disk speed into Mp4RemuxRecorder
+            var demuxer = new HikvisionPsDemuxer(
+                endpoint.Id,
+                channelIndex,
+                quality,
+                startUnix,
+                onVideoFrame,
+                includeAudio ? onAudioFrame : null);
+
+            await Task.Run(() =>
+            {
+                using var fs = new FileStream(tempPsPath, FileMode.Open, FileAccess.Read, FileShare.Read, 262144);
+                var buf = new byte[262144];
+                long readTotal = 0;
+                int n;
+                while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                {
+                    demuxer.Feed(buf.AsSpan(0, n));
+                    readTotal += n;
+                    double remuxPct = 92.0 + (readTotal * 7.5 / Math.Max(1, totalPsBytes));
+                    onNativeProgress?.Invoke(
+                        Math.Clamp(remuxPct, 92, 99.5),
+                        totalPsBytes,
+                        $"⚡ 零轉碼封裝 MP4 ({readTotal / (1024.0 * 1024.0):F1} / {totalPsBytes / (1024.0 * 1024.0):F1} MB)...");
+                }
+                demuxer.Flush();
+            }, CancellationToken.None).ConfigureAwait(false);
+
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (downloadHandle >= 0)
+            {
+                HikvisionSdkNative.StopDownload(downloadHandle);
+                downloadHandle = -1;
+            }
+
+            // If user cancelled after substantial data was downloaded, quickly remux the partial PS into playable MP4
+            try
+            {
+                if (File.Exists(tempPsPath))
+                {
+                    long partialBytes = new FileInfo(tempPsPath).Length;
+                    if (partialBytes >= 64 * 1024)
+                    {
+                        var demuxer = new HikvisionPsDemuxer(
+                            endpoint.Id, channelIndex, quality, startUnix,
+                            onVideoFrame, includeAudio ? onAudioFrame : null);
+                        using var fs = new FileStream(tempPsPath, FileMode.Open, FileAccess.Read, FileShare.Read, 262144);
+                        var buf = new byte[262144];
+                        int n;
+                        while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                            demuxer.Feed(buf.AsSpan(0, n));
+                        demuxer.Flush();
+                    }
+                }
+            }
+            catch { }
+
+            throw;
+        }
+        finally
+        {
+            if (downloadHandle >= 0)
+                HikvisionSdkNative.StopDownload(downloadHandle);
+
+            try
+            {
+                if (File.Exists(tempPsPath))
+                    File.Delete(tempPsPath);
+            }
+            catch { }
 
             if (useEzvizCloud)
                 HikvisionSdkNative.DeleteOpenEzvizUser(userId);

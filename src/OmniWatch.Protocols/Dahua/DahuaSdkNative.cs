@@ -85,6 +85,29 @@ public static class DahuaSdkNative
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate bool ClientStopPlayBackDelegate(IntPtr lPlayHandle);
 
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate IntPtr ClientDownloadByTimeExDelegate(
+        IntPtr lLoginID,
+        int nChannelId,
+        int nRecordFileType,
+        ref NetTime tmStart,
+        ref NetTime tmEnd,
+        IntPtr sSavedFileName,
+        IntPtr cbTimeDownLoadPos,
+        IntPtr dwUserData,
+        PlaybackDataCallBack? fDownLoadDataCallBack,
+        IntPtr dwDataUser,
+        IntPtr pReserved);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate bool ClientGetDownloadPosDelegate(
+        IntPtr lFileHandle,
+        out int nTotalSize,
+        out int nDownLoadSize);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate bool ClientStopDownloadDelegate(IntPtr lFileHandle);
+
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public struct NetDeviceInfoEx
     {
@@ -136,6 +159,9 @@ public static class DahuaSdkNative
     private static ClientStopRealPlayExDelegate? _stopRealPlayEx;
     private static ClientPlayBackByTimeExDelegate? _playBackByTimeEx;
     private static ClientStopPlayBackDelegate? _stopPlayBack;
+    private static ClientDownloadByTimeExDelegate? _downloadByTimeEx;
+    private static ClientGetDownloadPosDelegate? _getDownloadPos;
+    private static ClientStopDownloadDelegate? _stopDownload;
 
     public static bool IsAvailable
     {
@@ -179,6 +205,9 @@ public static class DahuaSdkNative
             _stopRealPlayEx = Bind<ClientStopRealPlayExDelegate>("CLIENT_StopRealPlayEx");
             _playBackByTimeEx = Bind<ClientPlayBackByTimeExDelegate>("CLIENT_PlayBackByTimeEx");
             _stopPlayBack = Bind<ClientStopPlayBackDelegate>("CLIENT_StopPlayBack");
+            _downloadByTimeEx = Bind<ClientDownloadByTimeExDelegate>("CLIENT_DownloadByTimeEx");
+            _getDownloadPos = Bind<ClientGetDownloadPosDelegate>("CLIENT_GetDownloadPos");
+            _stopDownload = Bind<ClientStopDownloadDelegate>("CLIENT_StopDownload");
 
             if (_init is null || _loginEx2 is null || _logout is null ||
                 _realPlayEx is null || _setRealDataCallBackEx is null || _stopRealPlayEx is null)
@@ -275,6 +304,57 @@ public static class DahuaSdkNative
         try
         {
             if (handle != IntPtr.Zero) _stopPlayBack?.Invoke(handle);
+        }
+        catch { }
+    }
+
+    public static bool SupportsDownloadByTime =>
+        _downloadByTimeEx is not null && _getDownloadPos is not null && _stopDownload is not null;
+
+    public static IntPtr StartDownloadByTime(
+        IntPtr loginId, int channelIndexZeroBased, DateTime startLocal, DateTime endLocal, PlaybackDataCallBack callback)
+    {
+        if (_downloadByTimeEx is null)
+            return IntPtr.Zero;
+
+        var start = ToNetTime(startLocal);
+        var stop = ToNetTime(endLocal);
+        // nRecordFileType = 0 (all records), sSavedFileName = NULL -> stream raw DHAV directly via callback
+        return _downloadByTimeEx(
+            loginId,
+            channelIndexZeroBased,
+            0,
+            ref start,
+            ref stop,
+            IntPtr.Zero,
+            IntPtr.Zero,
+            IntPtr.Zero,
+            callback,
+            IntPtr.Zero,
+            IntPtr.Zero);
+    }
+
+    public static bool GetDownloadPos(IntPtr handle, out int totalKb, out int downloadedKb)
+    {
+        totalKb = 0;
+        downloadedKb = 0;
+        if (handle == IntPtr.Zero || _getDownloadPos is null)
+            return false;
+        try
+        {
+            return _getDownloadPos(handle, out totalKb, out downloadedKb);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static void StopDownload(IntPtr handle)
+    {
+        try
+        {
+            if (handle != IntPtr.Zero) _stopDownload?.Invoke(handle);
         }
         catch { }
     }

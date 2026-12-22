@@ -15,7 +15,7 @@ namespace OmniWatch.Protocols.Vendors;
 /// Control + Media TCP sockets, executes OPMonitor (live) or OPPlayBack (ByTime), and demuxes
 /// 00 00 01 FC/FD (H.264/H.265) and 00 00 01 FA (G.711 A-law) media frames directly into OmniWatch.
 /// </summary>
-public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
+public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient, IDvrHighSpeedBackupClient
 {
     private const int DefaultDvripPort = 34567;
     private const ushort MsgLoginReq2 = 1000;
@@ -53,6 +53,61 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
         return Task.WhenAll(tasks);
     }
 
+    public async Task<bool> TryHighSpeedBackupAsync(
+        DvrEndpoint endpoint,
+        int channelIndex,
+        StreamQualityProfile quality,
+        long startUnix,
+        long endUnix,
+        bool includeAudio,
+        Action<EncodedVideoFrame> onVideoFrame,
+        Action<EncodedAudioFrame>? onAudioFrame,
+        Action<double, long, string>? onNativeProgress,
+        CancellationToken cancellationToken)
+    {
+        bool emittedAnyVideo = false;
+        void TrackedVideo(EncodedVideoFrame frame)
+        {
+            emittedAnyVideo = true;
+            onVideoFrame(frame);
+        }
+
+        try
+        {
+            await RunChannelPlaybackAsync(
+                endpoint,
+                channelIndex,
+                includeAudio && onAudioFrame is not null,
+                quality,
+                requestStreamType: quality == StreamQualityProfile.MainStream ? 0 : 1,
+                TrackedVideo,
+                onAudioFrame,
+                onStatus: s => onNativeProgress?.Invoke(0, 0, s.Message),
+                startUnix,
+                endUnix,
+                cancellationToken,
+                useDownloadStart: true).ConfigureAwait(false);
+
+            return emittedAnyVideo;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (EndOfStreamException)
+        {
+            return emittedAnyVideo;
+        }
+        catch
+        {
+            return emittedAnyVideo;
+        }
+    }
+
     private static async Task RunChannelPlaybackWithFallbackAsync(
         DvrEndpoint endpoint,
         int channelIndex,
@@ -63,7 +118,8 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
         Action<StreamStatusUpdate>? onStatus,
         long playbackStartUnix,
         long playbackEndUnix,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool useDownloadStart = false)
     {
         var emittedVideo = false;
         void TrackedVideoCallback(EncodedVideoFrame frame)
@@ -107,7 +163,8 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
         Action<StreamStatusUpdate>? onStatus,
         long playbackStartUnix,
         long playbackEndUnix,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool useDownloadStart = false)
     {
         int dvripPort = ResolveDvripPort(endpoint);
         bool isPlayback = playbackStartUnix > 0;
@@ -178,14 +235,37 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
         _ = await ReadDvripPacketAsync(dataStream, ct).ConfigureAwait(false);
 
         // 3. Start stream on control socket (MsgId 1410 for live OPMonitor, 1420 for OPPlayBack)
+        string startAction = isPlayback && useDownloadStart ? "DownloadStart" : "Start";
         var startPayload = isPlayback
-            ? BuildPlaybackJson("Start", startStr, endStr, channelIndex, requestStreamType, sessionHex)
+            ? BuildPlaybackJson(startAction, startStr, endStr, channelIndex, requestStreamType, sessionHex)
             : BuildMonitorJson("Start", channelIndex, requestStreamType, sessionHex);
         await SendDvripPacketAsync(controlStream, sessionId, seq++, reqMsgId, startPayload, ct).ConfigureAwait(false);
 
+        // When using DownloadStart, briefly check if the device returns an explicit rejection JSON on controlStream
+        if (isPlayback && useDownloadStart)
+        {
+            try
+            {
+                using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                probeCts.CancelAfter(TimeSpan.FromMilliseconds(900));
+                var ack = await ReadDvripPacketAsync(controlStream, probeCts.Token).ConfigureAwait(false);
+                var (_, _, ackRet) = ParseLoginResponse(ack.Payload, ack.SessionId);
+                if (ackRet is not (0 or 100))
+                {
+                    throw new NotSupportedException($"XMeye 韌體不支援 DownloadStart (Ret={ackRet})");
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Device started streaming on dataStream without sending a control ACK -> proceed normally
+            }
+        }
+
         onStatus?.Invoke(new StreamStatusUpdate(
             endpoint.Id, quality, StreamConnectionState.Streaming,
-            $"XMeye ({dvripPort}) {modeTag}串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));
+            isPlayback && useDownloadStart
+                ? $"⚡ XMeye DVRIP ({dvripPort}) 原生高速下載中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"
+                : $"XMeye ({dvripPort}) {modeTag}串流中 {endpoint.DisplayLabel} CH{channelIndex + 1:D2}"));
 
         // Background keep-alive so DVR doesn't drop idle control socket during long live/playback
         using var keepAliveCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -226,8 +306,9 @@ public sealed class XMeyeDvripPlaybackClient : IDvrStreamClient
             keepAliveCts.Cancel();
             try
             {
+                string stopAction = isPlayback && useDownloadStart ? "DownloadStop" : "Stop";
                 var stopPayload = isPlayback
-                    ? BuildPlaybackJson("Stop", startStr, endStr, channelIndex, requestStreamType, sessionHex)
+                    ? BuildPlaybackJson(stopAction, startStr, endStr, channelIndex, requestStreamType, sessionHex)
                     : BuildMonitorJson("Stop", channelIndex, requestStreamType, sessionHex);
                 using var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
                 await SendDvripPacketAsync(controlStream, sessionId, seq++, reqMsgId, stopPayload, stopCts.Token).ConfigureAwait(false);

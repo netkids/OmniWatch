@@ -1388,6 +1388,30 @@ public partial class MainWindow : Window
         _smartSearchWindow.ShowAndRestore(this);
     }
 
+    private async void OnOpenUpdateDialogClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var info = Vm.AvailableUpdateInfo;
+        if (info is null)
+        {
+            try
+            {
+                info = await Vm.CheckForUpdateAsync(silent: false);
+            }
+            catch (Exception ex)
+            {
+                Vm.ActivityStatusText = $"檢查更新失敗：{ex.Message}";
+                return;
+            }
+        }
+
+        if (info is not null && info.IsUpdateAvailable)
+        {
+            var dlg = new UpdateDialog(Vm, info);
+            await dlg.ShowDialog(this);
+        }
+    }
+
     private void OnOpenRemoteBackupClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;

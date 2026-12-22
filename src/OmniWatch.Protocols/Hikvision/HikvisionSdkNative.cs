@@ -88,6 +88,26 @@ public static class HikvisionSdkNative
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate bool NetDvrStopPlayBackDelegate(int lPlayHandle);
 
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int NetDvrGetFileByTimeV40Delegate(
+        int lUserID,
+        [MarshalAs(UnmanagedType.LPStr)] string sSavedFileName,
+        ref NetDvrPlayCond pDownloadCond);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int NetDvrGetFileByTimeDelegate(
+        int lUserID,
+        int lChannel,
+        ref NetDvrTime lpStartTime,
+        ref NetDvrTime lpStopTime,
+        [MarshalAs(UnmanagedType.LPStr)] string sSavedFileName);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int NetDvrGetDownloadPosDelegate(int lFileHandle);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate bool NetDvrStopGetFileDelegate(int lFileHandle);
+
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public struct NetDvrDeviceInfoV30
     {
@@ -248,6 +268,24 @@ public static class HikvisionSdkNative
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    public struct NetDvrPlayCond
+    {
+        public uint dwChannel;
+        public NetDvrTime struStartTime;
+        public NetDvrTime struStopTime;
+        public byte byDrawFrame;
+        public byte byStreamType;       // 0 = Main, 1 = Sub
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] byStreamID;
+        public byte byCourseFile;
+        public byte byDownload;         // 1 = download
+        public byte byOptimalStreamType;
+        public byte byVODFileType;      // 0 = PS
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 26)]
+        public byte[] byRes;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct NetDvrLocalSdkPath
     {
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
@@ -284,6 +322,10 @@ public static class HikvisionSdkNative
     private static NetDvrSetPlayDataCallBackV40Delegate? _setPlayDataCallBackV40;
     private static NetDvrPlayBackControlV40Delegate? _playBackControlV40;
     private static NetDvrStopPlayBackDelegate? _stopPlayBack;
+    private static NetDvrGetFileByTimeV40Delegate? _getFileByTimeV40;
+    private static NetDvrGetFileByTimeDelegate? _getFileByTime;
+    private static NetDvrGetDownloadPosDelegate? _getDownloadPos;
+    private static NetDvrStopGetFileDelegate? _stopGetFile;
 
     public static bool IsAvailable
     {
@@ -332,6 +374,10 @@ public static class HikvisionSdkNative
             _setPlayDataCallBackV40 = Bind<NetDvrSetPlayDataCallBackV40Delegate>("NET_DVR_SetPlayDataCallBack_V40");
             _playBackControlV40 = Bind<NetDvrPlayBackControlV40Delegate>("NET_DVR_PlayBackControl_V40");
             _stopPlayBack = Bind<NetDvrStopPlayBackDelegate>("NET_DVR_StopPlayBack");
+            _getFileByTimeV40 = Bind<NetDvrGetFileByTimeV40Delegate>("NET_DVR_GetFileByTime_V40");
+            _getFileByTime = Bind<NetDvrGetFileByTimeDelegate>("NET_DVR_GetFileByTime");
+            _getDownloadPos = Bind<NetDvrGetDownloadPosDelegate>("NET_DVR_GetDownloadPos");
+            _stopGetFile = Bind<NetDvrStopGetFileDelegate>("NET_DVR_StopGetFile");
 
             if (_init is null || _loginV30 is null || _logout is null || _realPlayV40 is null || _stopRealPlay is null)
             {
@@ -536,6 +582,84 @@ public static class HikvisionSdkNative
         try
         {
             if (handle >= 0) _stopPlayBack?.Invoke(handle);
+        }
+        catch { }
+    }
+
+    public static bool SupportsDownloadByTime =>
+        (_getFileByTimeV40 is not null || _getFileByTime is not null) &&
+        _playBackControlV40 is not null &&
+        _getDownloadPos is not null &&
+        _stopGetFile is not null;
+
+    public static int StartDownloadByTime(
+        int userId, int channel, uint streamType, DateTime startLocal, DateTime endLocal, string savedFilePath)
+    {
+        if (!SupportsDownloadByTime)
+            return -1;
+
+        int handle = -1;
+        if (_getFileByTimeV40 is not null)
+        {
+            var cond = new NetDvrPlayCond
+            {
+                dwChannel = (uint)channel,
+                struStartTime = ToNetDvrTime(startLocal),
+                struStopTime = ToNetDvrTime(endLocal),
+                byDrawFrame = 0,
+                byStreamType = (byte)streamType,
+                byStreamID = new byte[32],
+                byCourseFile = 0,
+                byDownload = 1,
+                byOptimalStreamType = 0,
+                byVODFileType = 0, // PS container (universal across all Hikvision models)
+                byRes = new byte[26]
+            };
+            handle = _getFileByTimeV40(userId, savedFilePath, ref cond);
+            if (handle < 0 && streamType == 1)
+            {
+                cond.byStreamType = 0;
+                handle = _getFileByTimeV40(userId, savedFilePath, ref cond);
+            }
+        }
+
+        if (handle < 0 && _getFileByTime is not null)
+        {
+            var start = ToNetDvrTime(startLocal);
+            var stop = ToNetDvrTime(endLocal);
+            handle = _getFileByTime(userId, channel, ref start, ref stop, savedFilePath);
+        }
+
+        if (handle < 0)
+            return -1;
+
+        uint outLen = 0;
+        if (!_playBackControlV40!(handle, NetDvrPlayStart, IntPtr.Zero, 0, IntPtr.Zero, ref outLen))
+        {
+            StopDownload(handle);
+            return -1;
+        }
+
+        return handle;
+    }
+
+    public static int GetDownloadPos(int handle)
+    {
+        try
+        {
+            return handle >= 0 && _getDownloadPos is not null ? _getDownloadPos(handle) : -1;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    public static void StopDownload(int handle)
+    {
+        try
+        {
+            if (handle >= 0) _stopGetFile?.Invoke(handle);
         }
         catch { }
     }

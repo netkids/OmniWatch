@@ -117,7 +117,19 @@
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,0,2">
             <Button Content="{Binding PlaybackToggleButtonText}" Classes="tool" Padding="8,4" Command="{Binding TogglePlaybackModeCommand}" ToolTip.Tip="依目前站點切換遠端錄影回放（多畫面子碼流 / 單畫面主碼流）" />
             <Button Content="💾 備份錄影" Classes="tool" Padding="8,4" Click="OnOpenRemoteBackupClick" ToolTip.Tip="從遠端 DVR / NVR 下載指定時段與通道錄影，匯出為標準含聲 MP4" />
-            <Button Content="⚙ 設定" ToolTip.Tip="畫面比例、字體大小、清單位置、顯示資訊、語音降噪、錄影夾、匯入／匯出與授權管理" Classes="tool" Padding="10,4" Click="OnOpenSettingsDialogClick" />
+            <Button Content="{Binding AvailableUpdateBadgeText}"
+                    IsVisible="{Binding HasAvailableUpdate}"
+                    Background="#065F46"
+                    Foreground="#ECFDF5"
+                    BorderBrush="#34D399"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="9,4"
+                    FontSize="{DynamicResource FontSizeSm}"
+                    FontWeight="SemiBold"
+                    ToolTip.Tip="偵測到 OmniWatch 新版本，點擊立即檢視更新說明並一鍵下載升級"
+                    Click="OnOpenUpdateDialogClick" />
+            <Button Content="⚙ 設定" ToolTip.Tip="畫面比例、字體大小、清單位置、顯示資訊、語音降噪、錄影夾、匯入／匯出、授權與自動更新" Classes="tool" Padding="10,4" Click="OnOpenSettingsDialogClick" />
           </StackPanel>
         </WrapPanel>
 
@@ -572,9 +584,22 @@
             BorderThickness="0,1,0,0"
             Padding="12,3"
             IsVisible="{Binding ShowChrome}">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
         <TextBlock Grid.Column="0" Text="{Binding ActivityStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         <Button Grid.Column="1"
+                IsVisible="{Binding HasAvailableUpdate}"
+                Click="OnOpenUpdateDialogClick"
+                ToolTip.Tip="點擊檢視新版內容並一鍵自動下載安裝升級"
+                Background="#064E3B"
+                BorderBrush="#10B981"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="8,1"
+                Margin="12,0,0,0"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding AvailableUpdateBadgeText}" FontSize="{DynamicResource FontSizeXs}" FontWeight="SemiBold" Foreground="#6EE7B7" VerticalAlignment="Center" />
+        </Button>
+        <Button Grid.Column="2"
                 IsVisible="{Binding IsRemoteBackupRunning}"
                 Click="OnOpenRemoteBackupClick"
                 ToolTip.Tip="點擊切換至遠端錄影備份視窗檢視各通道進度"
@@ -599,9 +624,9 @@
                          VerticalAlignment="Center" />
           </StackPanel>
         </Button>
-        <TextBlock Grid.Column="2" Text="{Binding AiStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" VerticalAlignment="Center" Margin="14,0,0,0" />
-        <TextBlock Grid.Column="3" Text="{Binding DragLockStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0,0,0" />
-        <TextBlock Grid.Column="4" Text="{Binding EngineStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#38BDF8" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="3" Text="{Binding AiStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="4" Text="{Binding DragLockStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="5" Text="{Binding EngineStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#38BDF8" VerticalAlignment="Center" Margin="14,0,0,0" />
       </Grid>
     </Border>
   </Grid>
