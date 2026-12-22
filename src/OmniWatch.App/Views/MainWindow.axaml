@@ -572,11 +572,36 @@
             BorderThickness="0,1,0,0"
             Padding="12,3"
             IsVisible="{Binding ShowChrome}">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
         <TextBlock Grid.Column="0" Text="{Binding ActivityStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        <TextBlock Grid.Column="1" Text="{Binding AiStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" VerticalAlignment="Center" Margin="14,0,0,0" />
-        <TextBlock Grid.Column="2" Text="{Binding DragLockStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0,0,0" />
-        <TextBlock Grid.Column="3" Text="{Binding EngineStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#38BDF8" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <Button Grid.Column="1"
+                IsVisible="{Binding IsRemoteBackupRunning}"
+                Click="OnOpenRemoteBackupClick"
+                ToolTip.Tip="點擊切換至遠端錄影備份視窗檢視各通道進度"
+                Background="#0C243C"
+                BorderBrush="#0EA5E9"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="8,1"
+                Margin="12,0,0,0"
+                VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="{Binding RemoteBackupStatusText}" FontSize="{DynamicResource FontSizeXs}" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center" />
+            <ProgressBar Minimum="0"
+                         Maximum="100"
+                         Value="{Binding RemoteBackupPercent}"
+                         IsIndeterminate="{Binding IsRemoteBackupIndeterminate}"
+                         Width="88"
+                         Height="6"
+                         CornerRadius="3"
+                         Foreground="#38BDF8"
+                         Background="#1E293B"
+                         VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <TextBlock Grid.Column="2" Text="{Binding AiStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#34D399" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="3" Text="{Binding DragLockStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0,0,0" />
+        <TextBlock Grid.Column="4" Text="{Binding EngineStatusText}" FontSize="{DynamicResource FontSizeSm}" Foreground="#38BDF8" VerticalAlignment="Center" Margin="14,0,0,0" />
       </Grid>
     </Border>
   </Grid>

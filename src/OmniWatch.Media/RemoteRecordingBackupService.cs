@@ -40,6 +40,11 @@ public sealed record RemoteBackupOverallProgress(
     int TotalChannels,
     int CurrentChannelIndex,
     double OverallPercent,
+    bool IsIndeterminate,
+    long TotalBytesSoFar,
+    double CurrentSpeedMultiplier,
+    TimeSpan Elapsed,
+    TimeSpan? EstimatedRemaining,
     string StatusMessage,
     RemoteBackupChannelProgress ChannelProgress);
 
@@ -106,6 +111,7 @@ public sealed class RemoteRecordingBackupService
         long totalBytes = 0;
         var savedFiles = new List<string>();
         bool wasCancelled = false;
+        var overallClock = Stopwatch.StartNew();
 
         for (int idx = 0; idx < totalChannels; idx++)
         {
@@ -120,12 +126,33 @@ public sealed class RemoteRecordingBackupService
 
             void ReportChannel(RemoteBackupChannelProgress chProg)
             {
+                bool isChannelDone = chProg.State is RemoteBackupChannelState.Completed
+                    or RemoteBackupChannelState.NoRecording
+                    or RemoteBackupChannelState.Failed
+                    or RemoteBackupChannelState.Cancelled;
+
                 double overall = ((idx + Math.Clamp(chProg.ProgressPercent, 0, 100) / 100.0) / totalChannels) * 100.0;
+                bool indeterminate = chProg.State == RemoteBackupChannelState.Downloading && chProg.VideoFrames == 0;
+                long runningBytes = totalBytes + (isChannelDone ? 0 : chProg.BytesWritten);
+
+                TimeSpan? eta = null;
+                if (!indeterminate && overall is >= 2.0 and < 99.9 && overallClock.Elapsed.TotalSeconds >= 1.5)
+                {
+                    double remSec = overallClock.Elapsed.TotalSeconds * ((100.0 - overall) / overall);
+                    if (double.IsFinite(remSec) && remSec is >= 0 and <= 86400 * 2)
+                        eta = TimeSpan.FromSeconds(remSec);
+                }
+
                 onProgress?.Invoke(new RemoteBackupOverallProgress(
-                    CompletedChannels: idx + (chProg.State is RemoteBackupChannelState.Completed or RemoteBackupChannelState.NoRecording or RemoteBackupChannelState.Failed or RemoteBackupChannelState.Cancelled ? 1 : 0),
+                    CompletedChannels: idx + (isChannelDone ? 1 : 0),
                     TotalChannels: totalChannels,
                     CurrentChannelIndex: ch,
                     OverallPercent: Math.Clamp(overall, 0, 100),
+                    IsIndeterminate: indeterminate,
+                    TotalBytesSoFar: runningBytes,
+                    CurrentSpeedMultiplier: chProg.SpeedMultiplier,
+                    Elapsed: overallClock.Elapsed,
+                    EstimatedRemaining: eta,
                     StatusMessage: $"[{idx + 1}/{totalChannels}] CH{ch + 1:D2}：{chProg.Message}",
                     ChannelProgress: chProg));
             }
@@ -331,14 +358,14 @@ public sealed class RemoteRecordingBackupService
                 latestStatus = status.Message;
             }
 
-            // Watchdog + live progress reporter (500ms interval)
+            // Watchdog + live progress reporter (250ms interval for smooth UI progress bars)
             var watchdogTask = Task.Run(async () =>
             {
                 try
                 {
                     while (!channelCts.IsCancellationRequested)
                     {
-                        await Task.Delay(500, channelCts.Token).ConfigureAwait(false);
+                        await Task.Delay(250, channelCts.Token).ConfigureAwait(false);
 
                         long frames;
                         long bytes;

@@ -21,9 +21,11 @@ public partial class RemoteBackupDialog : Window
     private static readonly IBrush BrushWarn = new SolidColorBrush(Color.Parse("#FBBF24"));
     private static readonly IBrush BrushError = new SolidColorBrush(Color.Parse("#F87171"));
 
+    private sealed record ChannelRowWidgets(TextBlock StatusText, TextBlock PercentText, ProgressBar Bar);
+
     private readonly MainWindowViewModel? _vm;
     private readonly List<(int ChannelIndex, CheckBox Box)> _channelChecks = [];
-    private readonly Dictionary<int, TextBlock> _channelStatusLabels = [];
+    private readonly Dictionary<int, ChannelRowWidgets> _channelStatusRows = [];
     private CancellationTokenSource? _backupCts;
     private bool _isRunning;
     private bool _suppressTimeEvents = true;
@@ -357,26 +359,77 @@ public partial class RemoteBackupDialog : Window
             EnableAudioNoiseReduction: _vm.EnableAudioNoiseReduction,
             OutputDirectory: outputDir);
 
-        // Initialize per-channel status UI rows
+        // Initialize per-channel visual progress cards
         ChannelStatusListPanel.Children.Clear();
-        _channelStatusLabels.Clear();
+        _channelStatusRows.Clear();
         foreach (var ch in selectedChannels)
         {
-            var tb = new TextBlock
+            var statusTb = new TextBlock
             {
                 Text = $"CH{ch + 1:D2}  ⏳ 等待排程...",
                 FontSize = 12,
                 Foreground = BrushPending,
-                TextWrapping = TextWrapping.Wrap
+                TextTrimming = TextTrimming.CharacterEllipsis
             };
-            _channelStatusLabels[ch] = tb;
-            ChannelStatusListPanel.Children.Add(tb);
+            var pctTb = new TextBlock
+            {
+                Text = "0%",
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = BrushPending,
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            var bar = new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = 0,
+                Height = 5,
+                CornerRadius = new CornerRadius(3),
+                Foreground = BrushActive,
+                Background = new SolidColorBrush(Color.Parse("#1E293B"))
+            };
+
+            var headerGrid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto")
+            };
+            Grid.SetColumn(statusTb, 0);
+            Grid.SetColumn(pctTb, 1);
+            headerGrid.Children.Add(statusTb);
+            headerGrid.Children.Add(pctTb);
+
+            var card = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#111A2C")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#1E293B")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 5),
+                Child = new StackPanel
+                {
+                    Spacing = 4,
+                    Children = { headerGrid, bar }
+                }
+            };
+
+            _channelStatusRows[ch] = new ChannelRowWidgets(statusTb, pctTb, bar);
+            ChannelStatusListPanel.Children.Add(card);
         }
 
         SetRunningState(true);
+        TelemetryStrip.IsVisible = true;
+        MetricChannelsText.Text = $"0 / {selectedChannels.Count}";
+        MetricElapsedText.Text = "00:00";
+        MetricEtaText.Text = "連線中...";
+        MetricSpeedText.Text = "--";
+        MetricSizeText.Text = "0.0 MB";
+        OverallProgressBar.IsIndeterminate = true;
         OverallProgressBar.Value = 0;
-        OverallPercentText.Text = "0%";
+        OverallPercentText.Text = "連線中...";
         StatusTitleText.Text = $"正在啟動遠端備份：{ep.DisplayLabel}（共 {selectedChannels.Count} 路）...";
+        Title = $"[連線中] 備份 {ep.DisplayLabel} — OmniWatch";
+        _vm.UpdateRemoteBackupProgress(true, 0, true, $"💾 備份連線中 ({ep.DisplayLabel})");
 
         _backupCts = new CancellationTokenSource();
         var service = _vm.CreateRemoteBackupService();
@@ -388,7 +441,11 @@ public partial class RemoteBackupDialog : Window
                 prog => Dispatcher.UIThread.Post(() => ApplyProgressUpdate(prog)),
                 _backupCts.Token));
 
+            OverallProgressBar.IsIndeterminate = false;
             var totalMb = summary.TotalBytes / (1024.0 * 1024.0);
+            MetricSizeText.Text = $"{totalMb:F1} MB";
+            MetricEtaText.Text = "00:00";
+
             if (summary.WasCancelled)
             {
                 StatusTitleText.Text = summary.SavedFiles.Count > 0
@@ -399,17 +456,23 @@ public partial class RemoteBackupDialog : Window
             {
                 OverallProgressBar.Value = 100;
                 OverallPercentText.Text = "100%";
+                MetricChannelsText.Text = $"{selectedChannels.Count} / {selectedChannels.Count}";
                 StatusTitleText.Text =
                     $"✅ 備份完成：成功 {summary.SucceededCount} 路（{totalMb:F2} MB）" +
                     (summary.NoDataCount > 0 ? $" · 無錄影 {summary.NoDataCount} 路" : "") +
                     (summary.FailedCount > 0 ? $" · 失敗 {summary.FailedCount} 路" : "");
             }
 
+            Title = "OmniWatch — 遠端錄影備份 (MP4)";
+            _vm.UpdateRemoteBackupProgress(false, 100, false, string.Empty);
             _vm.ActivityStatusText = StatusTitleText.Text;
         }
         catch (Exception ex)
         {
+            OverallProgressBar.IsIndeterminate = false;
             StatusTitleText.Text = $"❌ 備份失敗：{ex.Message}";
+            Title = "OmniWatch — 遠端錄影備份 (MP4)";
+            _vm.UpdateRemoteBackupProgress(false, 0, false, string.Empty);
         }
         finally
         {
@@ -421,12 +484,35 @@ public partial class RemoteBackupDialog : Window
 
     private void ApplyProgressUpdate(RemoteBackupOverallProgress prog)
     {
+        OverallProgressBar.IsIndeterminate = prog.IsIndeterminate && prog.OverallPercent < 1.0;
         OverallProgressBar.Value = prog.OverallPercent;
-        OverallPercentText.Text = $"{prog.OverallPercent:F0}%";
+        OverallPercentText.Text = prog.IsIndeterminate && prog.OverallPercent < 1.0
+            ? "連線中..."
+            : $"{prog.OverallPercent:F0}%";
         StatusTitleText.Text = prog.StatusMessage;
 
+        MetricChannelsText.Text = $"{prog.CompletedChannels} / {prog.TotalChannels}";
+        MetricElapsedText.Text = FormatDurationShort(prog.Elapsed);
+        MetricEtaText.Text = prog.EstimatedRemaining.HasValue
+            ? FormatDurationShort(prog.EstimatedRemaining.Value)
+            : (prog.IsIndeterminate ? "連線中..." : "計算中...");
+        MetricSpeedText.Text = prog.CurrentSpeedMultiplier >= 0.1
+            ? $"{prog.CurrentSpeedMultiplier:F1}x"
+            : "--";
+        MetricSizeText.Text = $"{prog.TotalBytesSoFar / (1024.0 * 1024.0):F1} MB";
+
+        var chLabel = $"CH{prog.CurrentChannelIndex + 1:D2}";
+        Title = prog.IsIndeterminate && prog.OverallPercent < 1.0
+            ? $"[連線中] {chLabel} — OmniWatch 遠端錄影備份"
+            : $"[{prog.OverallPercent:F0}%] {chLabel} — OmniWatch 遠端錄影備份";
+
+        var mainBarText = prog.IsIndeterminate && prog.OverallPercent < 1.0
+            ? $"💾 備份連線中 ({chLabel})"
+            : $"💾 備份中 {prog.OverallPercent:F0}% ({chLabel} · {prog.TotalBytesSoFar / (1024.0 * 1024.0):F1} MB)";
+        _vm?.UpdateRemoteBackupProgress(true, prog.OverallPercent, prog.IsIndeterminate && prog.OverallPercent < 1.0, mainBarText);
+
         var ch = prog.ChannelProgress;
-        if (_channelStatusLabels.TryGetValue(ch.ChannelIndex, out var tb))
+        if (_channelStatusRows.TryGetValue(ch.ChannelIndex, out var row))
         {
             var (icon, brush) = ch.State switch
             {
@@ -437,9 +523,32 @@ public partial class RemoteBackupDialog : Window
                 RemoteBackupChannelState.Failed => ("❌", BrushError),
                 _ => ("⏳", BrushPending)
             };
-            tb.Foreground = brush;
-            tb.Text = $"CH{ch.ChannelIndex + 1:D2}  {icon} {ch.Message}";
+            row.StatusText.Foreground = brush;
+            row.StatusText.Text = $"CH{ch.ChannelIndex + 1:D2}  {icon} {ch.Message}";
+            row.PercentText.Foreground = brush;
+            row.Bar.Foreground = brush;
+
+            bool chIndeterminate = ch.State == RemoteBackupChannelState.Downloading && ch.VideoFrames == 0;
+            row.Bar.IsIndeterminate = chIndeterminate;
+            row.Bar.Value = ch.State == RemoteBackupChannelState.Failed ? 0 : ch.ProgressPercent;
+            row.PercentText.Text = chIndeterminate
+                ? "連線中"
+                : ch.State switch
+                {
+                    RemoteBackupChannelState.Completed => "100%",
+                    RemoteBackupChannelState.NoRecording => "無錄影",
+                    RemoteBackupChannelState.Cancelled => "已停止",
+                    RemoteBackupChannelState.Failed => "失敗",
+                    _ => $"{ch.ProgressPercent:F0}%"
+                };
         }
+    }
+
+    private static string FormatDurationShort(TimeSpan ts)
+    {
+        if (ts.TotalHours >= 1)
+            return $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}";
+        return $"{ts.Minutes:D2}:{ts.Seconds:D2}";
     }
 
     private void OnStopBackupClick(object? sender, RoutedEventArgs e)

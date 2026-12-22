@@ -108,6 +108,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private bool _hasUnsavedLayoutChanges;
     [ObservableProperty] private string _saveLayoutButtonText = "💾 儲存位置";
     [ObservableProperty] private string _saveLayoutButtonToolTip = "儲存目前調整後的畫面位置配置";
+    [ObservableProperty] private bool _isRemoteBackupRunning;
+    [ObservableProperty] private double _remoteBackupPercent;
+    [ObservableProperty] private bool _isRemoteBackupIndeterminate;
+    [ObservableProperty] private string _remoteBackupStatusText = string.Empty;
 
     /// <summary>
     /// True when viewing a basic single DVR endpoint and the user has added channels from other DVR endpoints
@@ -1131,6 +1135,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     }
 
     public RemoteRecordingBackupService CreateRemoteBackupService() => new(CreateProtocolClient);
+
+    public void UpdateRemoteBackupProgress(bool isRunning, double percent, bool isIndeterminate, string statusText)
+    {
+        IsRemoteBackupRunning = isRunning;
+        RemoteBackupPercent = Math.Clamp(percent, 0, 100);
+        IsRemoteBackupIndeterminate = isIndeterminate;
+        RemoteBackupStatusText = statusText;
+    }
 
     public DvrEndpoint? GetPreferredBackupEndpoint()
     {

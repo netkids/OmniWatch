@@ -157,18 +157,50 @@
               <TextBlock Grid.Column="1"
                          x:Name="OverallPercentText"
                          Text="0%"
-                         FontSize="{DynamicResource FontSizeSm}"
+                         FontSize="{DynamicResource FontSizeMd}"
                          FontWeight="Bold"
                          Foreground="#38BDF8"
                          Margin="8,0,0,0" />
             </Grid>
 
-            <ProgressBar x:Name="OverallProgressBar" Minimum="0" Maximum="100" Value="0" Height="8" Foreground="#0EA5E9" Background="#0B1220" />
+            <ProgressBar x:Name="OverallProgressBar" Minimum="0" Maximum="100" Value="0" Height="10" CornerRadius="5" Foreground="#0EA5E9" Background="#0B1220" />
+
+            <!-- Live Telemetry Metrics Strip -->
+            <Border x:Name="TelemetryStrip"
+                    IsVisible="False"
+                    Background="#0B1220"
+                    BorderBrush="#1E293B"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="10,6">
+              <Grid ColumnDefinitions="*,*,*,*,*">
+                <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                  <TextBlock Text="通道進度" FontSize="10" Foreground="#64748B" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="MetricChannelsText" Text="0 / 0" FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#F1F5F9" HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" HorizontalAlignment="Center">
+                  <TextBlock Text="已耗時" FontSize="10" Foreground="#64748B" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="MetricElapsedText" Text="00:00" FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#E2E8F0" HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" HorizontalAlignment="Center">
+                  <TextBlock Text="預估剩餘" FontSize="10" Foreground="#64748B" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="MetricEtaText" Text="計算中..." FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="3" HorizontalAlignment="Center">
+                  <TextBlock Text="傳輸速率" FontSize="10" Foreground="#64748B" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="MetricSpeedText" Text="--" FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#34D399" HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="4" HorizontalAlignment="Center">
+                  <TextBlock Text="已下載大小" FontSize="10" Foreground="#64748B" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="MetricSizeText" Text="0.0 MB" FontSize="{DynamicResource FontSizeSm}" FontWeight="Bold" Foreground="#FBBF24" HorizontalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </Border>
 
             <Border Background="#0B1220" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6">
-              <ScrollViewer MaxHeight="135" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="ChannelStatusListPanel" Spacing="4">
-                  <TextBlock Text="尚未開始備份。開始後將即時顯示各通道下載進度、檔案大小與速率。"
+              <ScrollViewer MaxHeight="165" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ChannelStatusListPanel" Spacing="6">
+                  <TextBlock Text="尚未開始備份。開始後將即時顯示各通道獨立進度條、已下載大小、速率與預估剩餘時間。"
                              FontSize="{DynamicResource FontSizeXs}"
                              Foreground="#64748B" />
                 </StackPanel>
